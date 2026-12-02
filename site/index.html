@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NTAGIO — Set Up Your NFC Chat Node</title>
+<meta name="description" content="Deploy your private NFC one-tap encrypted chat node to your own free Cloudflare account in about 5 minutes.">
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1d1d1f;
+    --text-2: #6e6e73;
+    --line: #d2d2d7;
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --warn-bg: #fff8e6;
+    --warn-line: #ffe29a;
+    --warn-text: #7a5600;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --card: #1c1c1e;
+      --text: #f5f5f7;
+      --text-2: #98989d;
+      --line: #2c2c2e;
+      --accent: #2997ff;
+      --accent-hover: #4aa8ff;
+      --warn-bg: #2a2410;
+      --warn-line: #4a3d18;
+      --warn-text: #ffd97a;
+      --shadow: 0 1px 3px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
+    font-size: 17px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 20px 80px; }
+
+  /* browser banner */
+  .banner {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn-text);
+    border-radius: 14px;
+    padding: 14px 44px 14px 16px;
+    margin: 20px 0 8px;
+    position: relative;
+    font-size: 15px;
+  }
+  .banner strong { display: block; margin-bottom: 2px; }
+  .banner .close {
+    position: absolute; top: 10px; right: 10px;
+    width: 26px; height: 26px; border: 0; border-radius: 50%;
+    background: transparent; color: var(--warn-text);
+    font-size: 17px; cursor: pointer; line-height: 26px; padding: 0;
+  }
+  .banner .close:hover { background: rgba(0,0,0,.06); }
+  .banner.hidden { display: none; }
+
+  header.hero { text-align: center; padding: 44px 0 28px; }
+  .brand {
+    font-size: 15px; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--text-2); font-weight: 600; margin: 0 0 10px;
+  }
+  h1 { font-size: 40px; line-height: 1.1; margin: 0 0 12px; font-weight: 700; letter-spacing: -.02em; }
+  .sub { color: var(--text-2); font-size: 19px; margin: 0 auto; max-width: 560px; }
+
+  .card {
+    background: var(--card);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+    padding: 28px 28px 26px;
+    margin: 18px 0;
+  }
+  .step-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .num {
+    flex: 0 0 auto;
+    width: 34px; height: 34px; border-radius: 50%;
+    background: var(--accent); color: #fff;
+    font-weight: 700; font-size: 17px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  h2 { font-size: 22px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+  p { margin: 10px 0; }
+  .muted { color: var(--text-2); font-size: 15px; }
+  ul { margin: 10px 0; padding-left: 22px; }
+  li { margin: 6px 0; }
+  code, .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .88em;
+  }
+  .cf-btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: #111; color: #fff; text-decoration: none;
+    border-radius: 980px; padding: 13px 26px;
+    font-size: 17px; font-weight: 600; margin: 8px 0 4px;
+    border: 1px solid #111;
+  }
+  .cf-btn:hover { background: #2a2a2a; }
+  .cf-btn svg { width: 22px; height: 22px; }
+  .btn-row { margin: 14px 0 4px; }
+
+  details {
+    border-top: 1px solid var(--line);
+    padding: 4px 0; margin-top: 14px;
+  }
+  details:first-of-type { border-top: 0; }
+  summary {
+    cursor: pointer; font-weight: 600; font-size: 16px;
+    padding: 10px 0; list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; float: right; color: var(--text-2); font-weight: 400; }
+  details[open] summary::after { content: "−"; }
+  details p, details ul { font-size: 15px; }
+
+  footer {
+    text-align: center; color: var(--text-2); font-size: 13px;
+    margin-top: 36px; line-height: 1.7;
+  }
+  footer a { color: var(--text-2); }
+  @media (max-width: 560px) {
+    h1 { font-size: 31px; }
+    .sub { font-size: 17px; }
+    .card { padding: 22px 20px; }
+    .step-head { gap: 11px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="banner" id="browserBanner">
+    <button class="close" aria-label="Dismiss" onclick="document.getElementById('browserBanner').classList.add('hidden')">×</button>
+    <strong>Open this page in Safari or Chrome</strong>
+    The browser built into TikTok, Instagram, WeChat or other apps can lose the
+    login during deployment. If you are inside an app, tap the menu and choose
+    “Open in Safari” or “Open in Chrome” first.
+  </div>
+
+  <header class="hero">
+    <p class="brand">NTAGIO by BIANTIE LA</p>
+    <h1>Set up your NFC chat node</h1>
+    <p class="sub">One private, end-to-end encrypted room that opens with a tap.
+    About 5 minutes, using two free accounts and your own Cloudflare space.</p>
+  </header>
+
+  <div class="card">
+    <div class="step-head">
+      <div class="num">1</div>
+      <h2>Deploy your node</h2>
+    </div>
+    <p>Click the button below. You will connect a <strong>free GitHub
+    account</strong> (it hosts this code) and a <strong>free Cloudflare
+    account</strong> (it runs the app). No card and no paid plan are needed.</p>
+    <div class="btn-row">
+      <a class="cf-btn" href="https://deploy.workers.cloudflare.com/?url=https://github.com/henryunzhao/ntagio-chat" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M15.5 16.5h-9a4.5 4.5 0 0 1-.4-8.98 6 6 0 0 1 11.6-1.27A4 4 0 0 1 17 14.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M9 13.5l2.2 2.2L16 10.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Deploy to Cloudflare
+      </a>
+    </div>
+    <p class="muted">On the Cloudflare setup screen, leave every field as it is
+    — build command <code>npm run build</code>, deploy command
+    <code>npx wrangler deploy</code> — and click <strong>Deploy</strong>.
+    Keeping any variables you add later is already handled inside the
+    configuration file, so no command has to be changed.</p>
+    <details>
+      <summary>Brand-new Cloudflare account?</summary>
+      <p>Cloudflare asks every account to choose a <code>workers.dev</code>
+      subdomain once, before the first publish. If the deployment stops with a
+      subdomain message: open the Cloudflare dashboard → <strong>Workers and
+      Pages → Set up a subdomain</strong>, pick any free name, then run the
+      button again. Nothing is left half-written.</p>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="step-head">
+      <div class="num">2</div>
+      <h2>Create your room and copy the link</h2>
+    </div>
+    <ul>
+      <li>Open the new <code>*.workers.dev</code> URL shown after deployment.</li>
+      <li>Enter your name, a room name and a password, then join.</li>
+      <li>Open <strong>Settings → NFC Tap Link</strong> and click
+      <strong>Copy</strong>. The panel also shows whether the link fits an
+      NTAG213 or needs an NTAG215 tag.</li>
+    </ul>
+    <p class="muted">The room and password sit after the <code>#</code> in the
+    link, so they stay inside the browser and are never sent to the server.
+    Keep the password safe — there is no reset.</p>
+  </div>
+
+  <div class="card">
+    <div class="step-head">
+      <div class="num">3</div>
+      <h2>Write your tag</h2>
+    </div>
+    <ul>
+      <li>Install the free <strong>NFC Tools</strong> app (iOS or Android).</li>
+      <li>Choose <strong>Write → Add a record → URL / URI</strong>, paste the
+      link, then hold the phone against the tag.</li>
+      <li>Read the tag back to confirm, then lock your phone and tap it once to
+      test.</li>
+    </ul>
+    <p class="muted">The tag must stay <strong>unlocked and rewritable</strong>
+    until you choose otherwise, so you can update the link later.</p>
+    <details>
+      <summary>Something went wrong?</summary>
+      <ul>
+        <li><strong>White screen or login loop:</strong> you are in an in-app
+        browser. Reopen this page in Safari or Chrome and start again.</li>
+        <li><strong>Build failed:</strong> confirm the build command is
+        <code>npm run build</code>, then retry. A failed build publishes
+        nothing, so simply run it again.</li>
+        <li><strong>Tapping the tag does nothing:</strong> enable NFC, keep the
+        screen awake, remove thick metal cases, and confirm the tag holds a
+        URL / URI record.</li>
+        <li><strong>Link truncated on the tag:</strong> shorten the room name
+        or use an NTAG215, then rewrite.</li>
+      </ul>
+    </details>
+  </div>
+
+  <footer>
+    NTAGIO by BIANTIE LA · Built on NodeCrypt (ISC) by shuaiplus<br>
+    Your data stays in your own Cloudflare account. This page never asks for
+    passwords or API tokens.
+  </footer>
+
+</div>
+</body>
+</html>
