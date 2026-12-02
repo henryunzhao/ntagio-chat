@@ -1,27 +1,51 @@
-/* 浮动标签动画样式 */
+/* ============================================================
+   NTAGIO — Floating label animation + entrance
+   Animation mechanism preserved; colors use design tokens.
+   ============================================================ */
+
 .input-group {
-  position: relative;
+	position: relative;
+	margin-bottom: 16px;
 }
 
-.input-group .floating-label {
-  position: absolute;
-  top: 14px;
-  left: 16px;
-  pointer-events: none;
-  font-size: 1.1rem;
-  color: #888;
-  transition: 0.25s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+.floating-label {
+	position: absolute;
+	left: 14px;
+	top: 50%;
+	transform: translateY(-50%);
+	font-size: 16px;
+	color: var(--color-label-secondary);
+	pointer-events: none;
+	transition: all 0.22s ease;
+	background: transparent;
+	padding: 0 2px;
 }
 
 .input-group input:focus + .floating-label,
 .input-group input:not(:placeholder-shown) + .floating-label {
-  color: #30a8f7;
-  transform: translateY(-40px);
+	top: 2px;
+	left: 12px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--color-accent);
 }
 
-.input-group .floating-label span {
-  display: inline;
-  color: inherit;
-  transition: none;
-  min-width: 0;
+.input-group input:focus {
+	border-color: var(--color-accent);
+}
+
+/* Card entrance animation */
+@keyframes fadeIn {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.login-container {
+	animation: fadeIn 0.4s ease;
 }

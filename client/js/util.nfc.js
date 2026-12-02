@@ -33,7 +33,7 @@ function injectStyles() {
 			margin-top: 10px; padding: 10px 12px; border-radius: 8px;
 			background: #f5f5f7; color: #1d1d1f;
 			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-			font-size: 12px; line-height: 1.5; word-break: break-all;
+			font-size: 12px; line-height: 1.5; word-break: normal; overflow-wrap: anywhere;
 		}
 		.nfc-preview b { font-family: inherit; }
 		.nfc-warn { color: #b3261e; }
