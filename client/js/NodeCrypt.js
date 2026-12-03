@@ -51,6 +51,7 @@ class NodeCrypt {
 		this.ping = null;
 		this.channel = {};
 		this.setCredentials = this.setCredentials.bind(this);
+		this.rename = this.rename.bind(this);
 		this.connect = this.connect.bind(this);
 		this.destruct = this.destruct.bind(this);
 		this.onOpen = this.onOpen.bind(this);
@@ -88,6 +89,31 @@ class NodeCrypt {
 			return (false)
 		}
 		return (true)
+	}
+
+	// Change the display name without leaving the room. Reuses the encrypted
+	// "u" packet sent on join, so peers see the new name immediately.
+	// 不离开房间修改昵称：复用进房时的加密 u 包，其他人立即看到新名字。
+	rename(username) {
+		this.logEvent('rename');
+		if (typeof username !== 'string') return false;
+		const name = username.trim().slice(0, 15);
+		if (!name || !this.credentials) return false;
+		this.credentials.username = name;
+		for (const clientId in this.channel) {
+			const ch = this.channel[clientId];
+			if (!ch || !ch.shared) continue;
+			try {
+				this.sendMessage(this.encryptServerMessage({
+					a: 'c',
+					p: this.encryptClientMessage({ a: 'u', p: name }, ch.shared),
+					c: clientId
+				}, this.serverShared));
+			} catch (error) {
+				this.logEvent('rename', error, 'error');
+			}
+		}
+		return true;
 	}
 
 	// Connect to the server
@@ -240,6 +266,11 @@ class NodeCrypt {
 			return
 		}
 		if (serverDecrypted.a === 'l' && this.isArray(serverDecrypted.p)) {
+			// The server includes our own id as `s`. Remember it so the UI can
+			// mark "me" and exclude self from private-chat targets.
+			if (this.isString(serverDecrypted.s)) {
+				this.myClientId = serverDecrypted.s;
+			}
 			try {
 				for (const clientId in this.channel) {
 					if (serverDecrypted.p.indexOf(clientId) < 0) {
@@ -277,7 +308,7 @@ class NodeCrypt {
 					}
 				}
 				try {
-					this.callbacks.onClientList(clients)
+					this.callbacks.onClientList(clients, this.myClientId || null)
 				} catch (error) {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
@@ -321,13 +352,19 @@ class NodeCrypt {
 			if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
 				return
 			}
-			if (clientDecrypted.a === 'u' && this.isString(clientDecrypted.p) && clientDecrypted.p.match(/\S+/) && !this.channel[serverDecrypted.c].username) {
-				this.channel[serverDecrypted.c].username = clientDecrypted.p.replace(/^\s+/, '').replace(/\s+$/, '');
+			if (clientDecrypted.a === 'u' && this.isString(clientDecrypted.p) && clientDecrypted.p.match(/\S+/)) {
+				// Accept both the first name exchange and later renames.
+				const ch = this.channel[serverDecrypted.c];
+				const newUsername = clientDecrypted.p.trim().slice(0, 15);
+				if (!ch || !newUsername || ch.username === newUsername) return;
+				const isRename = !!ch.username;
+				ch.username = newUsername;
 				if (this.callbacks.onClientSecured) {
 					try {
 						this.callbacks.onClientSecured({
 							clientId: serverDecrypted.c,
-							username: this.channel[serverDecrypted.c].username
+							username: newUsername,
+							renamed: isRename
 						})
 					} catch (error) {
 						this.logEvent('onMessage-client-secured-callback', error, 'error')

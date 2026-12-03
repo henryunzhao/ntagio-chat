@@ -352,7 +352,7 @@ function renderFileMessage(fileData, isSender) {
 	let displayName, displayMeta;
 	if (isArchive && fileCount) {
 		// 使用 i18n，保持原格式
-		displayName = `${fileCount}${t('file.files', ' files')}`;
+		displayName = `${fileCount} ${t('file.files', 'files')}`;
 		displayMeta = `${t('file.total', 'Total')}: ${formatFileSize(originalSize)}`;
 	} else {
 		displayName = fileName;
@@ -374,12 +374,12 @@ function renderFileMessage(fileData, isSender) {
 		if (transfer.status === 'sending') {
 			const progress = (transfer.sentVolumes / transfer.totalVolumes) * 100;
 			progressWidth = `${progress}%`;
-			statusText = `Sending ${transfer.sentVolumes}/${transfer.totalVolumes}`;
+			statusText = `${t('file.sending', 'Sending')} ${transfer.sentVolumes}/${transfer.totalVolumes}`;
 			showProgress = true;
 		} else if (transfer.status === 'receiving') {
 			const progress = (transfer.receivedVolumes.size / transfer.totalVolumes) * 100;
 			progressWidth = `${progress}%`;
-			statusText = `Receiving ${transfer.receivedVolumes.size}/${transfer.totalVolumes}`;
+			statusText = `${t('file.receiving', 'Receiving')} ${transfer.receivedVolumes.size}/${transfer.totalVolumes}`;
 			showProgress = true;
 		} else if (transfer.status === 'completed') {
 			// 完成时不显示任何状态，只显示下载按钮

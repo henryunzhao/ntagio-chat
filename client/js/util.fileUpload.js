@@ -11,6 +11,7 @@ import {
 } from './util.dom.js';
 import { formatFileSize } from './util.file.js';
 import { t } from './util.i18n.js';
+import { escapeHTML } from './util.string.js';
 
 // File upload modal state
 // 文件上传模态框状态
@@ -292,12 +293,13 @@ function updateFileList() {
 	fileList.innerHTML = '';
 	
 	for (const [fileId, file] of selectedFiles) {
+		const safeName = escapeHTML(file.name);
 		const fileItem = createElement('div', {
 			class: 'file-item',
 			'data-file-id': fileId
 		}, `
 			<div class="file-item-info">
-				<div class="file-item-name" title="${file.name}">${file.name}</div>
+				<div class="file-item-name" title="${safeName}">${safeName}</div>
 				<div class="file-item-size">${formatFileSize(file.size)}</div>
 			</div>
 			<button class="file-item-remove" type="button" data-file-id="${fileId}">&times;</button>

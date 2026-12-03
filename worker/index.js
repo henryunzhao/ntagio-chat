@@ -505,7 +505,11 @@ export class ChatRoom {  constructor(state, env) {
             a: 'l',
             p: members.filter((value) => {
               return (value !== member ? true : false);
-            })
+            }),
+            // Tell each client its own id so the UI can mark "me" correctly
+            // and exclude self from private-chat targets. The list itself
+            // deliberately excludes self.
+            s: member
           };
 
           const encrypted = encryptMessage(messageObj, client.shared);

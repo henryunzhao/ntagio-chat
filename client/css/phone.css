@@ -19,7 +19,9 @@
 		overscroll-behavior: none;
 	}
 
-	* {
+	/* Allow pinch-to-zoom for accessibility; only scrollable panes opt into
+	   vertical panning. The old universal pan-y disabled zoom everywhere. */
+	.chat-area, .rooms, .settings-content, .members, .help-content {
 		touch-action: pan-y;
 	}
 

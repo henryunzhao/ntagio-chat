@@ -74,10 +74,12 @@ export function parseNfcHash(rawHash) {
 	if (!room) return null;
 	const pwd = (params.get('pwd') || '').trim();
 	let name = (params.get('name') || '').trim();
+	const owner = params.get('owner') === '1' || params.get('role') === 'owner'
+		|| /^owner$/i.test(name);
 	if (!name) {
 		name = 'Guest_' + Math.random().toString(36).slice(2, 6).toUpperCase();
 	}
-	return { room, pwd, name };
+	return { room, pwd, name, owner };
 }
 
 // Strip the fragment as soon as it is read, so the password never sits in the
@@ -202,7 +204,7 @@ export function applyNfcHash() {
 		} else {
 			if (banner) banner.textContent = `Connected to #${room}`;
 		}
-	});
+	}, data.owner);
 
 	// Safety net: if the server never answers, put the login form back so the
 	// buyer is not stuck on a blank screen.

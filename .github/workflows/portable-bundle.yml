@@ -35,9 +35,9 @@ env:
   # The setup page must NOT link to it.
   BASE_TAG: v1.0
   BASE_ASSET: ntagio-portable-v1.0.zip
-  # Product asset: matches /latest/download on the setup page (site/setup/index.html).
-  # Uploaded to v2.2 with --clobber; never written back to v1.0.
-  RELEASE_TAG: v2.2
+  # Product asset: matches /latest/download on the setup page (site/index.html).
+  # Uploaded to v3.0 with --clobber; never written back to v1.0.
+  RELEASE_TAG: v3.0
   ASSET: ntagio-portable-win.zip
 
 jobs:

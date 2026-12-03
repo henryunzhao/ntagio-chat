@@ -17,10 +17,11 @@ import { THEMES, getCurrentTheme, applyTheme } from './util.theme.js';
 
 // Import i18n utilities
 // 导入国际化工具函数
-import { t, setLanguage, getCurrentLanguage, initI18n } from './util.i18n.js';
+import { t, setLanguage, getCurrentLanguage, initI18n, getAvailableLanguages } from './util.i18n.js';
 
 // NFC tap-link block (BIANTIE LA geek kit fork)
 import { nfcSettingsSectionHtml, bindNfcSettings } from './util.nfc.js';
+import { escapeHTML } from './util.string.js';
 // Default settings
 // 默认设置
 const DEFAULT_SETTINGS = {
@@ -96,7 +97,25 @@ function setupSettingsPanel() {
 	if (settingsTitle) {
 		settingsTitle.textContent = t('settings.title', 'Settings');
 	}// Create settings content HTML
+	const activeRoom = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
+	const currentName = activeRoom && activeRoom.myUserName ? activeRoom.myUserName : '';
+	// Tag-writing tools are owner-only. Visitors just get the normal preferences.
+	const isOwner = !!(activeRoom && (activeRoom.isOwner || /^owner$/i.test(String(activeRoom.myUserName || '').trim())));
 	settingsContent.innerHTML = `
+		<div class="settings-section">
+			<div class="settings-section-title">${t('settings.profile', 'Your profile')}</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.display_name', 'Display name')}</div>
+					<div class="settings-item-desc">${t('settings.display_name_desc', 'Shown to everyone in this room.')}</div>
+				</div>
+			</div>
+			<div class="display-name-editor">
+				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="e.g. Alex" autocomplete="off">
+				<button type="button" id="settings-display-name-save">${t('settings.display_name_save', 'Save')}</button>
+			</div>
+		</div>
+
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.notification', 'Notification Settings')}</div>
 			<div class="settings-item">
@@ -126,8 +145,7 @@ function setupSettingsPanel() {
 				</div>
 				<div class="language-selector">
 					<select id="settings-language" class="language-select">
-						<option value="en" ${settings.language === 'en' ? 'selected' : ''}>🇺🇸 English</option>
-						<option value="zh" ${settings.language === 'zh' ? 'selected' : ''}>🇨🇳 中文</option>
+						${getAvailableLanguages().map(lang => `<option value="${lang.code}" ${settings.language === lang.code ? 'selected' : ''}>${lang.flag} ${escapeHTML(lang.name)}</option>`).join('')}
 					</select>
 				</div>
 			</div>
@@ -143,14 +161,34 @@ function setupSettingsPanel() {
 			</div>
 		</div>
 
-		${nfcSettingsSectionHtml()}
+		${isOwner ? nfcSettingsSectionHtml() : ''}
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);
 	const soundCheckbox = $('#settings-sound', settingsContent);
 	const languageSelect = $('#settings-language', settingsContent);
 
 	// Bind the NFC tap-link copy button
 	// 绑定 NFC 链接复制按钮
-	bindNfcSettings(settingsContent);
+	if (isOwner) bindNfcSettings(settingsContent);
+
+	// Display name editor — works for tap-in guests too.
+	const nameInput = $('#settings-display-name', settingsContent);
+	const nameSave = $('#settings-display-name-save', settingsContent);
+	if (nameInput && nameSave && typeof window.__ncRenameSelf === 'function') {
+		const saveName = () => {
+			if (!window.__ncRenameSelf(nameInput.value)) return;
+			nameSave.textContent = t('settings.display_name_saved', 'Saved');
+			setTimeout(() => {
+				nameSave.textContent = t('settings.display_name_save', 'Save');
+			}, 1500);
+		};
+		on(nameSave, 'click', saveName);
+		on(nameInput, 'keydown', e => {
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				saveName();
+			}
+		});
+	}
 	
 	// Language select event handler
 	// 语言选择事件处理
@@ -505,15 +543,15 @@ function playSoundNotification() {
 function showDesktopNotification(roomName, text, msgType, sender) {
 	if (!('Notification' in window) || Notification.permission !== 'granted') return;
 	let body;
-	const senderPrefix = sender ? `${sender}:` : '';	if (msgType === 'image' || msgType === 'private image') {
+	const senderPrefix = sender ? `${sender}: ` : '';	if (msgType === 'image' || msgType === 'private image') {
 		body = `${senderPrefix}${t('notification.image', '[image]')}`;
 		if (msgType === 'private image') {
-			body = `${t('notification.private', '(Private)')}${body}`
+			body = `${t('notification.private', '(Private)')} ${body}`
 		}
 	} else if (msgType === 'text' || msgType === 'private text') {
 		body = `${senderPrefix}${truncateText(text)}`;
 		if (msgType === 'private text') {
-			body = `${t('notification.private', '(Private)')}${body}`
+			body = `${t('notification.private', '(Private)')} ${body}`
 		}
 	} else {
 		body = truncateText(text)

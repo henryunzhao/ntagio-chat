@@ -237,12 +237,33 @@ body {
 	margin-bottom: 10px;
 }
 
+/* Give the received-message column a definite width. Without this it was
+   sized by the shortest unbreakable word, so every bubble collapsed to a
+   narrow column and text wrapped after 3-5 characters. */
+.bubble-other-main {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+	max-width: min(78%, 620px);
+}
+
+/* The bubble sizes to its own content now that the parent has a real width. */
+.bubble-other-main > .bubble {
+	width: fit-content;
+	max-width: 100%;
+	align-self: flex-start;
+}
+
 .bubble-other-wrap > .avatar {
 	width: 34px;
 	height: 34px;
 	margin-right: 10px;
 	margin-top: 2px;
 	box-shadow: inset 0 0 0 1px var(--color-separator);
+	flex: 0 0 34px;
 }
 
 .bubble-other-name {
@@ -250,6 +271,10 @@ body {
 	font-weight: 650;
 	color: #6b7280;
 	margin: 0 0 4px 3px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
 }
 
 .bubble.system {
@@ -382,7 +407,46 @@ body {
 .settings-title { font-size: 15px; font-weight: 700; }
 .settings-section-title { font-size: 11px; color: #9aa1ad; }
 .settings-item { font-size: 13.5px; }
-.settings-item-description { font-size: 12.5px; }
+.settings-item-description,
+.settings-item-desc { font-size: 12px; color: #9aa1ad; line-height: 1.5; margin-top: 3px; }
+
+.display-name-editor {
+	display: flex;
+	gap: 8px;
+	padding: 0 0 6px;
+}
+
+.display-name-editor input {
+	flex: 1 1 auto;
+	min-width: 0;
+	border: 1px solid var(--color-separator);
+	border-radius: var(--radius-control);
+	background: #f8f9fc;
+	padding: 10px 12px;
+	font-size: 13.5px;
+	font-family: inherit;
+}
+
+.display-name-editor input:focus {
+	outline: none;
+	background: #fff;
+	border-color: var(--color-accent);
+	box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.display-name-editor button {
+	flex: 0 0 auto;
+	border: 0;
+	border-radius: var(--radius-control);
+	background: linear-gradient(135deg, #4f46e5, #6d28d9);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 650;
+	padding: 0 16px;
+	cursor: pointer;
+}
+
+.display-name-editor button:hover { background: linear-gradient(135deg, #4338ca, #5b21b6); }
 
 /* ---------------- Login card ---------------- */
 
@@ -392,7 +456,7 @@ body {
 .flip-card-back {
 	border: 1px solid var(--color-separator);
 	border-radius: 22px;
-	padding: 34px 34px 30px;
+	padding: 36px 36px 30px;
 	box-shadow: var(--shadow-card);
 }
 
@@ -400,8 +464,8 @@ body {
 	content: "";
 	position: absolute;
 	top: 0;
-	left: 34px;
-	right: 34px;
+	left: 36px;
+	right: 36px;
 	height: 3px;
 	border-radius: 0 0 3px 3px;
 	background: linear-gradient(90deg, #4f46e5, #7c3aed 55%, #38bdf8);
@@ -412,7 +476,7 @@ body {
 	font-size: 24px;
 	font-weight: 750;
 	letter-spacing: -.035em;
-	margin-bottom: 22px;
+	margin-bottom: 6px;
 }
 
 .help-section h3 { font-size: 14px; }
@@ -425,32 +489,93 @@ body {
 	color: var(--color-accent);
 }
 
-.input-group { margin-bottom: 14px; }
-
-.input-group input {
-	background: #f8f9fc;
-	border: 1px solid var(--color-separator);
-	border-radius: var(--radius-control);
-	padding: 13px 14px;
-	font-size: 14.5px;
+/* Static labels above each field. The old floating-label animation pushed the
+   text onto the input border on focus; a visible label is clearer and matches
+   the form pattern used by modern SaaS products. */
+.input-group {
+	position: relative;
+	margin-bottom: 18px;
 }
 
+.input-group .field-label {
+	display: block;
+	font-size: 13px;
+	font-weight: 650;
+	line-height: 1.3;
+	color: var(--color-label);
+	margin-bottom: 8px;
+	letter-spacing: -.005em;
+}
+
+.input-group .optional {
+	color: var(--color-label-secondary);
+	font-size: 12px;
+	font-weight: 500;
+	margin-left: 3px;
+}
+
+.input-group input {
+	width: 100%;
+	background: var(--color-surface);
+	border: 1px solid var(--color-separator);
+	border-radius: var(--radius-control);
+	padding: 12px 14px;
+	font-size: 14.5px;
+	line-height: 1.4;
+	color: var(--color-label);
+	transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.input-group input::placeholder { color: #a3a9b5; }
+
+.input-group input:hover { border-color: #cdd2de; }
+
 .input-group input:focus {
+	outline: none;
 	background: #fff;
 	border-color: var(--color-accent);
 	box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 
+/* Neutralise any legacy floating-label rules so they cannot reappear. */
+.input-group .floating-label { display: none; }
+
 .login-btn {
+	width: 100%;
+	border: 0;
 	border-radius: var(--radius-control);
 	background: linear-gradient(135deg, #4f46e5, #6d28d9);
+	color: #fff;
+	font-family: inherit;
 	font-size: 15px;
 	font-weight: 650;
+	letter-spacing: -.005em;
 	padding: 14px;
+	cursor: pointer;
 	box-shadow: 0 10px 22px -12px rgba(79, 70, 229, .75);
+	transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
 
-.login-btn:hover { background: linear-gradient(135deg, #4338ca, #5b21b6); }
+.login-btn:hover {
+	background: linear-gradient(135deg, #4338ca, #5b21b6);
+	transform: translateY(-1px);
+	box-shadow: 0 14px 26px -12px rgba(79, 70, 229, .85);
+}
+
+.login-btn:active { transform: translateY(0); }
+
+/* The Random control must sit on the input row, not the old label row. */
+.input-group .pwd-random {
+	top: auto;
+	bottom: 13px;
+	transform: none;
+	color: var(--color-accent);
+	font-size: 12px;
+	font-weight: 650;
+	letter-spacing: -.005em;
+}
+
+.input-group input[type="password"] { padding-right: 76px; }
 
 .login-modal-card {
 	border: 1px solid var(--color-separator);
@@ -458,7 +583,8 @@ body {
 	box-shadow: var(--shadow-floating);
 }
 
-.login-modal-card h2 { font-size: 19px; font-weight: 700; }
+.login-modal-card h1,
+.login-modal-card h2 { font-size: 19px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 20px; }
 
 .powered-by {
 	font-size: 11.5px;
@@ -467,6 +593,10 @@ body {
 }
 
 /* ---------------- Files & dialogs ---------------- */
+
+/* The member-tabs container is intentionally empty; hide it so no orphan
+   underline appears above the member list. */
+.rightbar .tabs[hidden] { display: none; }
 
 .file-message {
 	background: #f8f9fc;
@@ -506,7 +636,8 @@ body {
 	.chat-area { padding: 18px 16px 12px; }
 	.chat-input-area { padding: 6px 14px 16px; }
 	.bubble { max-width: 86%; font-size: 14px; }
-	.bubble-other-wrap > .avatar { width: 30px; height: 30px; }
+	.bubble-other-main { max-width: 86%; }
+	.bubble-other-wrap > .avatar { width: 30px; height: 30px; flex-basis: 30px; }
 	.sidebar-user,
 	.rightbar-header { min-height: 60px; }
 	.chat-attach-btn-abs { right: -24px; }

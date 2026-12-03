@@ -1,9 +1,21 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 - Fixed: tap alerts now fire when any member joins a room, not only when the room was empty. A per-room 10-minute cooldown prevents duplicate notices from client refreshes or the owner's own return.
 - Docs: the manual now explains tap alerts, Bark / forwarder setup, and how the owner can rejoin as `Owner` from a saved bookmark; README and troubleshooting updated.
 - Changed: the setup page command strip is a soft tinted two-column panel instead of a dark block, and the Deploy button uses the same indigo gradient as the hero. On phones the steps stack in one column, the hero title shrinks, and the guide anchor clears the sticky header.
+- Fixed: the login form now uses visible field labels above each input instead of a floating label that collapsed onto the border on focus; labels and the submit button use consistent Title Case ("Username", "Room Name", "Room Password", "Enter room"). Placeholders guide input without replacing labels.
+- Changed: the login card has cleaner spacing, a softer focus ring and a refined primary button; the footer year is updated to 2026.
+- Fixed (security/privacy): the Share action now produces a `#room=&pwd=` link instead of a reversible base64 `?r=&p=` link, so room credentials stay in the browser fragment and never reach server logs. The old decoder remains only for reading legacy links.
+- Fixed: the room allow-list rejection (4403) now rolls the UI back to login, resets the Enter button and removes the dead room instead of leaving a ghost chat room.
+- Fixed: `myId` is now delivered from the server in the member list, so "(me)" marking, online counts and private-chat targets are correct.
+- Fixed: modal URL autofill used the wrong element-id order; file uploads now lock their destination room so switching rooms mid-transfer cannot misroute chunks; input filtering no longer blocks punctuation (e.g. `work_tmp` or symbol passwords).
+- Fixed: file names are escaped in the upload list (XSS); desktop notifications have correct spacing; several help/tooltip strings use i18n and were rewritten in idiomatic English.
+- Changed: mobile zoom is no longer globally disabled; the empty member-tabs row is hidden. Serving public key pinning was intentionally NOT added — it would break reconnects after the worker rotates keys.
+- Fixed: received chat bubbles no longer collapse to a narrow column. The wrapper now has a definite width and each bubble sizes to its content, so short messages stay on one line and long ones wrap naturally. Guest names such as `Guest_5JHK5JHK` no longer break across lines.
+- Added: display name can be changed after joining. Settings → Your profile has a Display name field; the new name is broadcast to everyone in the room over the existing encrypted channel, no reconnect needed. Tap-in guests get a one-time hint pointing to this setting.
+- Changed: the NFC Tap Link / tag-writing section is now owner-only. Visitors see only Profile, Notifications, Language and Theme. Owner is detected from a `name=Owner` or `owner=1` link.
+- Added: Spanish, French and German UI translations. The language picker is generated from available languages and untranslated strings fall back to English.
 
 ## 2.2.0
 - Fixed: "Enter a Room" in the sidebar opened a hidden modal; the modal now gets the `open` class and can be closed from the backdrop.

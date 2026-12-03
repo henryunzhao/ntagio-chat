@@ -291,7 +291,11 @@ window.addEventListener('DOMContentLoaded', () => {
 		attachBtnSelector: '.chat-attach-btn', // 附件按钮选择器 / Attach button selector
 		fileInputSelector: '.new-message-wrapper input[type="file"]', // 文件输入框选择器 / File input selector
 		onSend: (message) => {
-			const rd = roomsData[activeRoomIndex];
+			// A file transfer locks its destination room at upload start. Use it
+			// so switching rooms mid-transfer cannot send chunks to the wrong room.
+			const rd = message.targetRoom && message.targetRoom.chat
+				? message.targetRoom
+				: roomsData[activeRoomIndex];
 			if (rd && rd.chat) {
 				const userName = rd.myUserName || '';
 				const msgWithUser = { ...message, userName };

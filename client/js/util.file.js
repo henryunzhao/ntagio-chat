@@ -4,7 +4,7 @@ import { deflate, inflate } from 'fflate';
 import { showFileUploadModal } from './util.fileUpload.js';
 
 // 分卷大小统一配置
-const DEFAULT_VOLUME_SIZE = 256 * 1024; // 512KB
+const DEFAULT_VOLUME_SIZE = 256 * 1024; // 256KB
 
 // File transfer state management
 // 文件传输状态管理
@@ -359,13 +359,15 @@ export function setupFileSend({
 			e.stopPropagation();
 			
 			showFileUploadModal(async (files) => {
-				// 传递 userName 给 onSend
-				const userName = window.roomsData && window.activeRoomIndex >= 0
-					? (window.roomsData[window.activeRoomIndex]?.myUserName || '')
-					: '';
+				// Capture the destination room once, at upload start. File volumes
+				// are sent asynchronously; switching rooms mid-transfer must not
+				// redirect the remaining chunks to the wrong room.
+				const targetRoom = typeof window.__ncGetActiveRoom === 'function'
+					? window.__ncGetActiveRoom()
+					: null;
+				const userName = targetRoom?.myUserName || '';
 				await handleFilesUpload(files, (msg) => {
-					// 合并 userName 字段
-					onSend({ ...msg, userName });
+					onSend({ ...msg, userName, targetRoom });
 				});
 			});
 		});

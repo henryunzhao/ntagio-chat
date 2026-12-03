@@ -94,11 +94,13 @@ export function renderRooms(activeId = 0) {
 
 // Join a room
 // 加入一个房间
-export function joinRoom(userName, roomName, password, modal = null, onResult) {
+export function joinRoom(userName, roomName, password, modal = null, onResult, isOwner = false) {
 	const newRd = getNewRoomData();
 	newRd.roomName = roomName;
 	newRd.myUserName = userName;
 	newRd.password = password;
+	// Only the owner needs the NFC tag-writing tools in Settings.
+	newRd.isOwner = !!isOwner || /^owner$/i.test(String(userName || '').trim());
 	roomsData.push(newRd);
 	const idx = roomsData.length - 1;
 	switchRoom(idx);
@@ -126,14 +128,34 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 				closed = true;
 				onResult(true)
 			}
-			addSystemMsg(t('system.secured', 'connection secured'))
-			addSystemMsg('Room ready — open Settings → NFC Tap Link to copy your tag link.')
+			addSystemMsg(t('system.secured', 'Secure connection established'))
+			addSystemMsg(t('system.room_ready', 'Room ready — open Settings → NFC Tap Link to copy your tag link.'))
+			if (/^Guest_/i.test(userName)) {
+				addSystemMsg(t('system.name_hint', 'You joined as a guest. Change your name in Settings → Display name.'))
+			}
 		},
 		onRoomDenied: () => {
-			const text = 'This node does not allow that room. Check the room name on your tag.';
+			const text = t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.');
 			roomsData[idx].messages.push({ type: 'system', text });
 			if (activeRoomIndex === idx) addSystemMsg(text, true);
 			window.dispatchEvent(new CustomEvent('ntagio:room-denied', { detail: { room: roomName } }))
+			// The UI was shown optimistically on onServerSecured, before the
+			// server validated the room. Roll it back: reset the login button
+			// and remove the dead room so the sidebar has no ghost entry.
+			if (onResult && !closed) {
+				closed = true;
+				onResult(false)
+			}
+			if (modal) modal.remove();
+			else {
+				const loginContainer = $id('login-container');
+				const chatContainer = $id('chat-container');
+				if (loginContainer) loginContainer.style.display = '';
+				if (chatContainer) chatContainer.style.display = 'none';
+			}
+			const dropIdx = roomsData.indexOf(roomsData[idx]);
+			if (dropIdx >= 0) roomsData.splice(dropIdx, 1);
+			if (roomsData.length) switchRoom(Math.max(0, Math.min(activeRoomIndex, roomsData.length - 1)));
 		},
 		onClientSecured: (user) => handleClientSecured(idx, user),
 		onClientList: (list, selfId) => handleClientList(idx, list, selfId),
@@ -145,6 +167,33 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 	chatInst.connect();
 	roomsData[idx].chat = chatInst
 }
+
+// Change the display name of the active room and broadcast it to all peers.
+// 修改当前房间的昵称并广播给房间里所有人。
+export function renameActive(newName) {
+	const rd = roomsData[activeRoomIndex];
+	if (!rd || !rd.chat || typeof rd.chat.rename !== 'function') return false;
+	const name = String(newName || '').trim().slice(0, 15);
+	if (!name || name === rd.myUserName) return false;
+	if (!rd.chat.rename(name)) return false;
+	rd.myUserName = name;
+	if (rd.myId && rd.userMap && rd.userMap[rd.myId]) {
+		rd.userMap[rd.myId].userName = name;
+	}
+	const selfIdx = (rd.userList || []).findIndex(u => u.clientId === rd.myId);
+	if (selfIdx >= 0) rd.userList[selfIdx].userName = name;
+	const sidebarUsername = $id('sidebar-username');
+	if (sidebarUsername) sidebarUsername.textContent = name;
+	setSidebarAvatar(name);
+	renderMainHeader();
+	renderUserList(false);
+	addSystemMsg(t('system.name_changed', 'You are now known as {name}.').replace('{name}', name));
+	return true;
+}
+
+// Settings panel reaches the rename function through this global to avoid a
+// circular import between ui.js, room.js and util.settings.js.
+if (typeof window !== 'undefined') window.__ncRenameSelf = renameActive;
 
 // Handle the client list update
 // 处理客户端列表更新

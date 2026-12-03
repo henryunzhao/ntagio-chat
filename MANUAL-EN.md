@@ -239,8 +239,18 @@ link but change the display name to `Owner`:
 https://your-node.workers.dev/#room=yourroom&pwd=yourpass&name=Owner
 ```
 
+You can also append `&owner=1` instead; both forms mark the session as the
+owner. Only the owner sees the **NFC Tap Link** section in Settings — visitors
+get Profile, Notifications, Language and Theme, but no tag-writing tools.
+
 Keep it in your phone's bookmarks or notes. When the alert arrives, open that
 bookmark and you enter the same room as the owner instead of as a guest.
+
+**Changing a display name**: a tag link can omit `name`, in which case each
+visitor joins as a randomly generated `Guest_XXXX`. After entering the room,
+open **Settings → Your profile → Display name**, enter the name you want and
+tap **Save**. Everyone already in the room sees the new name immediately —
+there is no need to reconnect or re-tap the tag.
 
 ---
 
