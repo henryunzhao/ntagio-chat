@@ -52,7 +52,7 @@ encrypted payloads, connection timing and room hashes — never plaintext.
 - ECDH key agreement per client, combined with the room password.
 - AES-256 for client-server control messages, ChaCha20 for client-to-client
   chat messages, with per-message IV/nonce.
-- Optional `ALLOWED_ROOMS` allow-list and entry webhook (hash prefix only).
+- Optional `ALLOWED_ROOMS` allow-list and entry webhook (room hash prefix only, throttled to one alert per room per 10 minutes).
 
 This is a self-hosted private channel, not an anonymity guarantee. Physical
 possession of the tag remains the real access boundary.

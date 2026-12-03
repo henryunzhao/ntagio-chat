@@ -210,10 +210,37 @@ In <https://dash.cloudflare.com> → Workers and Pages → your worker →
 | Name | Value | Effect |
 |---|---|---|
 | `ALLOWED_ROOMS` | `myroom,work` | Comma-separated room names. Anything else is refused and disconnected |
-| `NOTIFY_WEBHOOK_URL` | `https://api.day.app/your-key` | Sends one POST when a room goes from 0 to 1 member. Contains only the first 8 characters of the room hash — never the password, never a message |
+| `NOTIFY_WEBHOOK_URL` | `https://api.day.app/your-key` | POSTs when someone joins any room, at most once per room every 10 minutes. Contains only the first 8 characters of the room hash — never the password, never a message |
 | `MODE` | `chat` | Keep this as `chat`. `drop` is reserved for a future product and is disabled in this build |
 
 Redeploy or wait for the worker to pick up the new variables.
+
+### Tap alerts (optional)
+
+Set `NOTIFY_WEBHOOK_URL` if you want a message when someone taps your tag —
+for example a customer at the front desk while you are briefly away:
+
+- The POST fires when a **new member joins any room**, at most **once per room
+  every 10 minutes**. A page refresh, a second visitor, and your own return
+  during that window do not send another alert.
+- The body is `{"content":"Someone tapped your NFC tag and joined room #a1b2c3d4"}`.
+  It carries only the first 8 characters of the room hash — never the room
+  name, the password, or any chat message.
+- The example value is [Bark](https://bark.day.app/) for iPhone. DingTalk,
+  WeCom and Telegram expect a different JSON shape, so use a small forwarder
+  if you prefer those.
+- Because the room name and password live after `#` in the link and are never
+  sent to the server, the alert cannot contain a ready-made join link.
+
+**To rejoin quickly as the owner**, save your own bookmark from the same tap
+link but change the display name to `Owner`:
+
+```
+https://your-node.workers.dev/#room=yourroom&pwd=yourpass&name=Owner
+```
+
+Keep it in your phone's bookmarks or notes. When the alert arrives, open that
+bookmark and you enter the same room as the owner instead of as a guest.
 
 ---
 
@@ -231,6 +258,7 @@ Redeploy or wait for the worker to pick up the new variables.
 | The room loads but is empty | The other person has not tapped yet, or they are on a different node URL |
 | The other person cannot get in | Room name or password typo — both are case-sensitive |
 | "This node does not allow that room" | The node has an allow-list (`ALLOWED_ROOMS`) and the tag's room is not on it. Fix the room name on the tag or add it to the list |
+| No tap alert arrived | `NOTIFY_WEBHOOK_URL` is unset, the webhook service rejected the POST, or the same room was already alerted within the last 10 minutes |
 | "This tag link is not valid" | The room name or password on the tag is longer than 15 characters. Shorten it and rewrite the tag |
 | "Could not join — check the link on your tag" | The link on the tag is truncated. Rewrite it, or shorten the room name |
 | Someone joined but messages never arrive | One side is on a network that blocks WebSockets (rare corporate Wi-Fi). Try mobile data |

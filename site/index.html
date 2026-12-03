@@ -216,6 +216,7 @@
 
   /* ---------- steps ---------- */
   .steps { margin-top: 8px; }
+  #guide { scroll-margin-top: 84px; }
   .step {
     display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 22px;
     padding-bottom: 22px;
@@ -257,14 +258,12 @@
   }
   .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 16px; }
   .btn-dark {
-    background: #101828; color: #fff; border-color: #101828; font-size: 14px;
+    color: #fff; border-color: transparent; font-size: 14px;
     padding: 11px 18px;
+    background: linear-gradient(135deg, #4f46e5, #6d28d9);
+    box-shadow: 0 6px 18px -8px rgba(99,102,241,.7);
   }
-  .btn-dark:hover { background: #1d2939; }
-  @media (prefers-color-scheme: dark) {
-    .btn-dark { background: #f8fafc; color: #0b1020; border-color: #f8fafc; }
-    .btn-dark:hover { background: #e2e8f0; }
-  }
+  .btn-dark:hover { background: linear-gradient(135deg, #5b52ea, #7c3aed); }
   .btn-outline {
     background: var(--surface); color: var(--ink); border-color: var(--line); font-size: 14px;
     padding: 11px 18px;
@@ -272,13 +271,24 @@
   .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
   .btn-outline svg { color: var(--ink-3); }
   .code-strip {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
-    background: #0b1020; border-radius: 11px; padding: 12px 15px; margin-bottom: 4px;
-    color: #e2e8f0; font-size: 12.5px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+    border-radius: 12px; padding: 13px 15px; margin-bottom: 4px;
   }
-  .code-strip .lbl { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; font-weight: 650; }
-  .code-strip code { color: #a5b4fc; font-size: 12.5px; }
-  .code-strip .divider { width: 1px; height: 14px; background: #334155; }
+  .code-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .code-strip .lbl {
+    color: var(--accent-ink); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: .1em; font-weight: 750;
+  }
+  .code-strip code {
+    color: var(--ink); font-size: 12.5px; line-height: 1.5;
+    background: var(--surface); border: 1px solid var(--line-2);
+    border-radius: 7px; padding: 6px 9px;
+    white-space: nowrap; overflow-x: auto;
+  }
+  .code-strip code::-webkit-scrollbar { height: 4px; }
+  .code-strip code::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
   .callout {
     display: flex; gap: 11px; align-items: flex-start;
     background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
@@ -337,13 +347,28 @@
   .footer-inner a:hover { color: var(--accent); }
 
   @media (max-width: 780px) {
+    main { padding: 0 18px 64px; }
+    .notice { padding: 0 18px; }
+    .topbar-inner { padding: 0 18px; }
     .prereqs { grid-template-columns: 1fr; margin-top: -32px; }
-    .step { grid-template-columns: 38px minmax(0,1fr); gap: 12px; }
-    .step-card { padding: 22px 20px; }
-    .hero { padding: 62px 20px 72px; }
+    .step { grid-template-columns: 1fr; gap: 10px; }
+    .rail { justify-content: flex-start; }
+    .step:not(:last-child) .rail::after { display: none; }
+    .step-card { padding: 20px 18px; }
+    .code-strip { grid-template-columns: 1fr; }
+    .step-title h3 { font-size: 19px; }
+    .hero { padding: 58px 20px 66px; }
+    .hero h1 { font-size: 34px; letter-spacing: -.035em; }
     .hero .lede { font-size: 15.5px; }
     .section-head { margin: 54px 0 26px; }
     .brand-by, .topbar-link { display: none; }
+    .status-pill { font-size: 11px; padding: 4px 9px; }
+    .privacy { grid-template-columns: 1fr; gap: 12px; padding: 22px 20px; }
+  }
+  @media (max-width: 420px) {
+    .status-pill { display: none; }
+    .hero h1 { font-size: 30px; }
+    .step-card { padding: 18px 16px; }
   }
 </style>
 </head>
@@ -433,11 +458,10 @@
           </a>
         </div>
         <div class="code-strip">
-          <span class="lbl">Build</span><code>npm run build</code>
-          <span class="divider"></span>
-          <span class="lbl">Deploy</span><code>npx wrangler deploy</code>
+          <div class="code-item"><span class="lbl">Build</span><code>npm run build</code></div>
+          <div class="code-item"><span class="lbl">Deploy</span><code>npx wrangler deploy</code></div>
         </div>
-        <p class="muted" style="font-size:13px;color:var(--ink-3);margin:12px 0 0;">Leave both fields exactly as shown on the Cloudflare setup screen. Variable handling is already configured in the repo &mdash; nothing needs changing.</p>
+        <p class="muted" style="font-size:13px;color:var(--ink-3);margin:12px 0 0;">These two values are filled in and run by Cloudflare itself &mdash; you do not type or execute them. Just leave them as shown; the repo already handles the variables.</p>
         <div class="divider-line"></div>
         <div class="cta-row" style="margin-top:16px;">
           <a class="btn btn-outline" href="https://github.com/henryunzhao/ntagio-chat/releases/latest/download/ntagio-portable-win.zip" rel="noopener">

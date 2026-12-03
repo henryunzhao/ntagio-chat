@@ -3,8 +3,13 @@ import { generateClientId, encryptMessage, decryptMessage, logEvent, isString, i
 // BIANTIE LA geek-kit fork additions
 // - MODE            : "chat" (default) | "drop" (reserved for the one-shot drop product)
 // - ALLOWED_ROOMS   : optional comma-separated plaintext room names; when set, anything else is refused
-// - NOTIFY_WEBHOOK_URL : optional; POSTed once when a room goes from 0 to 1 member
+// - NOTIFY_WEBHOOK_URL : optional; POSTed when someone joins a room, at most
+//                        once per room in NOTIFY_COOLDOWN_MS
 // Upstream: shuaiplus/nodecrypt (ISC)
+
+// Tap alerts are throttled per room: a client refresh, a second visitor, or
+// the owner stepping back in must not produce a flood of notifications.
+const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 
 export default {
   async fetch(request, env, ctx) {
@@ -61,6 +66,11 @@ export class ChatRoom {  constructor(state, env) {
     // Use objects like original server.js instead of Maps
     this.clients = {};
     this.channels = {};
+
+    // Last webhook time per room hash. A cooldown avoids duplicate alerts when
+    // a client reconnects or the owner enters right after reading the notice.
+    // Memory-only: a restart merely allows one extra notice, which is harmless.
+    this.lastNotifyAt = {};
     
     this.config = {
       seenTimeout: 60000,
@@ -384,10 +394,9 @@ export class ChatRoom {  constructor(state, env) {
 
       this.broadcastMemberList(channel);
 
-      // First person in the room → fire the optional webhook.
-      if (wasEmpty) {
-        this.notifyRoomEntry(channel);
-      }
+      // Any join fires the optional webhook; notifyRoomEntry() throttles it
+      // per room so refreshes and the owner's own return stay quiet.
+      this.notifyRoomEntry(channel);
 
     } catch (error) {
       logEvent('message-join', [clientId, error], 'error');
@@ -396,10 +405,16 @@ export class ChatRoom {  constructor(state, env) {
 
   // Fire-and-forget "someone tapped your tag" notice.
   // Only the room hash prefix is sent — never the password, never any message.
-  // 只推送房间哈希前缀，绝不包含密码或聊天内容。
+  // At most one notice per room in NOTIFY_COOLDOWN_MS, so a page refresh or the
+  // owner stepping back in does not send a second alert.
+  // 只推送房间哈希前缀，绝不包含密码或聊天内容；每房间 10 分钟内最多一次。
   notifyRoomEntry(channel) {
     const hookUrl = this.env && this.env.NOTIFY_WEBHOOK_URL;
     if (!hookUrl) return;
+
+    const now = Date.now();
+    if (now - (this.lastNotifyAt[channel] || 0) < NOTIFY_COOLDOWN_MS) return;
+    this.lastNotifyAt[channel] = now;
 
     try {
       const shortId = String(channel).slice(0, 8);

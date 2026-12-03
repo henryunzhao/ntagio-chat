@@ -33,6 +33,7 @@ new_sqlite_classes = ["ChatRoom"]
 #
 #   ALLOWED_ROOMS      Plaintext room names, comma separated. When set, every
 #                      other room is refused. Example: my520,work_tmp
-#   NOTIFY_WEBHOOK_URL A POST is sent once when a room goes 0 -> 1 member.
-#                      Only the room hash prefix is included.
+#   NOTIFY_WEBHOOK_URL A POST is sent when someone joins a room, at most once
+#                      per room every 10 minutes. Only the room hash prefix is
+#                      included — never the password or any message.
 #   MODE               Leave unset. "chat" is the default; "drop" is reserved.
