@@ -28,8 +28,11 @@ name once. Pick anything, then continue.
 Full step-by-step instructions and a troubleshooting table:
 [MANUAL-EN.md](MANUAL-EN.md).
 
-Prefer not to use GitHub? A Windows portable deployer (~67 MB, no Node
-install) is offered on the setup page at <https://ntagio.com/setup>.
+Prefer not to use GitHub? A Windows portable deployer (`ntagio-portable-win.zip`,
+no Node install) is offered on the setup page at <https://ntagio.com/setup>.
+
+Messages are live only: both people must keep the room open at the same time.
+Nothing is stored offline, and closing the page loses the conversation.
 
 ## How it works
 

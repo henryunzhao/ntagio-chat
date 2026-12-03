@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.2.0
+- Fixed: "Enter a Room" in the sidebar opened a hidden modal; the modal now gets the `open` class and can be closed from the backdrop.
+- Fixed: WebSocket close handling threw when the client had already been removed, and `splice(indexOf(...), 1)` could delete the wrong member. Channel membership is now cleaned up consistently.
+- Fixed: RSA key initialization could run twice on cold start; a shared promise now guarantees one init and allows a retry after failure.
+- Fixed: Worker `logEvent()` had `|| true`, so debug logs were always emitted. Production debug logging is now off; raw frames and decrypted payloads are no longer logged.
+- Fixed: browser debug mode is off in the shipped build; decrypted chat content is no longer written to the console.
+- Changed: NFC capacity hint now counts the exact NDEF URI record plus TLV framing (URI prefix compression, UTF-8 bytes) against 144 B / 504 B tag memory, and still asks for a read-back-and-compare after writing.
+- Changed: setup page says "Retry deployment" for the subdomain case, explains iPhone antenna position and the live-room-only behaviour, links to the versionless portable ZIP, and warns that pressing Deploy twice creates a second GitHub repo.
+- Changed: consolidated the landing page to a single source at `site/setup/index.html`; `/*` rewrites to `/setup/:splat` so `/` and `/setup` both serve it.
+- Added: `.github/workflows/portable-bundle.yml` rebuilds and verifies the portable release asset from source on every relevant push, so the downloadable ZIP cannot silently fall behind the code.
+- Changed: the portable deployer is rebuilt from the 2.2.0 `dist/`, `worker/` and `wrangler.toml`, and shipped as `ntagio-portable-win.zip`. The old `[vars] MODE = "chat"` is gone and `keep_vars = true` is present in the shipped config.
+- Added: a Random button next to the password field, and a post-join hint on how to copy the NFC tap link.
+
+## 2.1.0
+- Fixed: file message bubbles collapsed (file name cut to one letter, size wrapped).
+- Fixed: when the node's room allow-list refuses a room, the app said "Connected" and retried every 3 seconds forever. It now shows "This node does not allow that room" and stops retrying.
+- Fixed: a tag link with a room name or password over 15 characters is rejected with a clear message instead of joining a truncated room.
+- Fixed: a call to an undefined `setStatus()` made the "could not join" path on tap links unreachable; removed.
+- Added back `.gitignore` (node_modules, .wrangler, .dev.vars, .env). `dist/` stays committed.
+- Manual: troubleshooting rows updated.
+
 ## 2.0.0
 - Apple-style UI: SF-style font stack, iOS colors, frosted panels, iMessage-blue bubbles.
 - New default wallpaper: soft Apple-style gradients (7 themes, no pattern).

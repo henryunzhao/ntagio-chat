@@ -1,0 +1,126 @@
+name: Rebuild portable bundle
+
+# Keeps the Windows portable zip on the release in sync with the source tree.
+# Two separate assets, by design:
+#   BASE_TAG/BASE_ASSET  = permanent runtime base (node.exe, wrangler, deploy.cmd).
+#                          NEVER delete or rename this asset; CI downloads it every run.
+#   RELEASE_TAG/ASSET    = the downloadable product, rebuilt from current source.
+# The base stays only as a CI input; the setup page links to the product asset.
+# dist/, worker/ AND wrangler.toml are always replaced with the current source.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "client/**"
+      - "worker/**"
+      - "site/**"
+      - "wrangler.toml"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.js"
+      - ".github/workflows/portable-bundle.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-bundle
+  cancel-in-progress: true
+
+env:
+  # PERMANENT CI INPUT. Keep this exact tag + filename on the release forever.
+  # Do not delete, rename, or repurpose it as the product asset.
+  # The setup page must NOT link to it.
+  BASE_TAG: v1.0
+  BASE_ASSET: ntagio-portable-v1.0.zip
+  # Product asset: matches /latest/download on the setup page (site/setup/index.html).
+  # Uploaded to v2.2 with --clobber; never written back to v1.0.
+  RELEASE_TAG: v2.2
+  ASSET: ntagio-portable-win.zip
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Guard - permanent base asset must exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          test "$BASE_ASSET" != "$ASSET" || { echo "BASE_ASSET must differ from ASSET"; exit 1; }
+          test "$BASE_TAG" != "$RELEASE_TAG" || { echo "BASE_TAG must differ from RELEASE_TAG"; exit 1; }
+          gh release view "$BASE_TAG" --json assets --jq '.assets[].name' \
+            | grep -Fx "$BASE_ASSET" > /dev/null \
+            || { echo "Missing permanent base asset $BASE_TAG/$BASE_ASSET. Restore it; do not delete or rename."; exit 1; }
+
+      - name: Install dependencies and build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Download runtime base bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p base
+          gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
+          unzip -q "base/$BASE_ASSET" -d base/unpacked
+
+      - name: Swap in current dist, worker and wrangler.toml
+        run: |
+          set -e
+          rm -rf base/unpacked/ntagio-portable/dist base/unpacked/ntagio-portable/worker
+          cp -r dist base/unpacked/ntagio-portable/dist
+          cp -r worker base/unpacked/ntagio-portable/worker
+          cp wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
+          diff -qr dist base/unpacked/ntagio-portable/dist
+          diff -qr worker base/unpacked/ntagio-portable/worker
+          diff -q wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
+
+      - name: Verify fixed code before packing
+        run: |
+          set -e
+          grep -q 'ensureKeyPair' worker/index.js
+          grep -q 'if (idx >= 0)' worker/index.js
+          ! grep -q '|| true' worker/utils.js
+          grep -q 'at most 15 characters' dist/assets/*.js
+          grep -q 'login-modal open' dist/assets/*.js
+          ! grep -q 'debug:!0' dist/assets/*.js
+
+      - name: Repack
+        run: |
+          cd base/unpacked
+          zip -qrD "../../$ASSET" ntagio-portable
+
+      - name: Verify package structure
+        run: |
+          set -e
+          unzip -tq "$ASSET"
+          top=$(unzip -l "$ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
+          test "$top" = "ntagio-portable" || { echo "unexpected top level: $top"; exit 1; }
+          unzip -l "$ASSET" | grep -q "ntagio-portable/deploy.cmd"
+          unzip -l "$ASSET" | grep -q "ntagio-portable/node/node.exe"
+          unzip -l "$ASSET" | grep -q "ntagio-portable/node_modules/wrangler/bin/wrangler.js"
+          unzip -p "$ASSET" ntagio-portable/worker/index.js | cmp - worker/index.js
+          unzip -p "$ASSET" ntagio-portable/worker/utils.js | cmp - worker/utils.js
+          unzip -p "$ASSET" ntagio-portable/wrangler.toml | cmp - wrangler.toml
+          echo "entries: $(unzip -l "$ASSET" | tail -1 | awk '{print $2}')"
+          echo "size:    $(stat -c%s "$ASSET") bytes"
+
+      - name: Replace release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null || gh release create "$RELEASE_TAG" --generate-notes
+          gh release upload "$RELEASE_TAG" "$ASSET" --clobber

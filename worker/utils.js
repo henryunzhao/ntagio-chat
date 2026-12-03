@@ -101,11 +101,11 @@ export const decryptMessage = (message, key) => {
 
 };
 
+// Production logging policy: debug events are never emitted.
+const DEBUG_LOGS = false;
+
 export const logEvent = (source, message, level) => {
-  if (
-    level !== 'debug' ||
-    true // config.debug would go here
-  ) {
+  if (level !== 'debug' || DEBUG_LOGS) {
 
     const date = new Date(),
       dateString = date.getFullYear() + '-' +

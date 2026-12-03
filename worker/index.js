@@ -67,8 +67,21 @@ export class ChatRoom {  constructor(state, env) {
       debug: false
     };
     
-    // Initialize RSA key pair
-    this.initRSAKeyPair();
+    // Initialize RSA key pair through one shared promise (never twice)
+    this.keyInitPromise = null;
+    this.ensureKeyPair().catch(() => {});
+  }
+
+  async ensureKeyPair() {
+    if (this.keyPair) return;
+    if (!this.keyInitPromise) {
+      this.keyInitPromise = this.initRSAKeyPair()
+        .catch((error) => {
+          this.keyInitPromise = null;   // allow a retry after a failed init
+          throw error;
+        });
+    }
+    await this.keyInitPromise;
   }
 
   async initRSAKeyPair() {
@@ -145,9 +158,10 @@ export class ChatRoom {  constructor(state, env) {
       return new Response('Expected WebSocket Upgrade', { status: 426 });
     }
 
-    // Ensure RSA keys are initialized
+    // Ensure RSA keys are initialized exactly once
+    await this.ensureKeyPair();
     if (!this.keyPair) {
-      await this.initRSAKeyPair();
+      return new Response('Server key not ready', { status: 503 });
     }
 
     const webSocketPair = new WebSocketPair();
@@ -206,7 +220,7 @@ export class ChatRoom {  constructor(state, env) {
         return;
       }
 
-      logEvent('message', [clientId, message], 'debug');      // Handle key exchange
+      logEvent('message', [clientId, typeof message === 'string' ? message.length : 0], 'debug');      // Handle key exchange
       if (!this.clients[clientId].shared && message.length < 2048) {
         try {
           // Generate ECDH key pair using P-384 curve (equivalent to secp384r1)
@@ -273,39 +287,36 @@ export class ChatRoom {  constructor(state, env) {
         this.processEncryptedMessage(clientId, message);
       }
     });    // Handle connection close
-    connection.addEventListener('close', async (event) => {
-      logEvent('close', [clientId, event], 'debug');
+    connection.addEventListener('close', (event) => {
+      logEvent('close', [clientId, event && event.code], 'debug');
 
-      const channel = this.clients[clientId].channel;
+      const entry = this.clients[clientId];
+      if (!entry) return;                  // already cleaned up / duplicate close
+      const channel = entry.channel;
+      delete this.clients[clientId];       // remove first so no re-entry is possible
 
-      if (channel && this.channels[channel]) {
-        this.channels[channel].splice(this.channels[channel].indexOf(clientId), 1);
+      if (!channel || !this.channels[channel]) return;
+      const members = this.channels[channel];
+      const idx = members.indexOf(clientId);
+      if (idx >= 0) members.splice(idx, 1);
 
-        if (this.channels[channel].length === 0) {
-          delete(this.channels[channel]);
-        } else {
-          try {
-            const members = this.channels[channel];
-
-            for (const member of members) {
-              const client = this.clients[member];              if (this.isClientInChannel(client, channel)) {
-                this.sendMessage(client.connection, encryptMessage({
-                  a: 'l',
-                  p: members.filter((value) => {
-                    return (value !== member ? true : false);
-                  })
-                }, client.shared));
-              }
-            }
-
-          } catch (error) {
-            logEvent('close-list', [clientId, error], 'error');
-          }
-        }
+      if (members.length === 0) {
+        delete this.channels[channel];
+        return;
       }
 
-      if (this.clients[clientId]) {
-        delete(this.clients[clientId]);
+      try {
+        for (const member of members) {
+          const client = this.clients[member];
+          if (this.isClientInChannel(client, channel)) {
+            this.sendMessage(client.connection, encryptMessage({
+              a: 'l',
+              p: members.filter((value) => value !== member)
+            }, client.shared));
+          }
+        }
+      } catch (error) {
+        logEvent('close-list', [clientId, error], 'error');
       }
     });
   }
@@ -316,7 +327,7 @@ export class ChatRoom {  constructor(state, env) {
     try {
       decrypted = decryptMessage(message, this.clients[clientId].shared);
 
-      logEvent('message-decrypted', [clientId, decrypted], 'debug');
+      logEvent('message-decrypted', [clientId, decrypted && decrypted.a], 'debug');
 
       if (!isObject(decrypted) || !isString(decrypted.a)) {
         return;
@@ -353,7 +364,9 @@ export class ChatRoom {  constructor(state, env) {
     // 房间白名单（可选）：配置后其他房间一律拒绝并断开连接。
     if (this.allowedRoomHashes && !this.allowedRoomHashes.has(channel)) {
       logEvent('message-join-denied', String(channel).slice(0, 8), 'info');
-      this.closeConnection(client.connection);
+      // 4403 = room not allowed. The client reads this code, tells the user,
+      // and stops reconnecting (it used to retry every 3 seconds forever).
+      this.closeConnection(client.connection, 4403, 'room_not_allowed');
       delete this.clients[clientId];
       return;
     }
@@ -512,9 +525,10 @@ export class ChatRoom {  constructor(state, env) {
       logEvent('sendMessage', error, 'error');
     }
   }  // Close connection helper
-  closeConnection(connection) {
+  closeConnection(connection, code, reason) {
     try {
-      connection.close();    } catch (error) {
+      if (code) connection.close(code, reason || '');
+      else connection.close();    } catch (error) {
       logEvent('closeConnection', error, 'error');
     }
   }
@@ -535,10 +549,19 @@ export class ChatRoom {  constructor(state, env) {
     for (const clientId of clientsToRemove) {
       try {
         logEvent('connection-seen', clientId, 'debug');
-        this.clients[clientId].connection.close();
+        const entry = this.clients[clientId];
+        // Keep channel membership in sync — stale ids used to survive cleanup.
+        if (entry && entry.channel && this.channels[entry.channel]) {
+          const members = this.channels[entry.channel];
+          const idx = members.indexOf(clientId);
+          if (idx >= 0) members.splice(idx, 1);
+          if (members.length === 0) delete this.channels[entry.channel];
+        }
+        if (entry) entry.connection.close();
         delete this.clients[clientId];
       } catch (error) {
-        logEvent('connection-seen', error, 'error');      }
+        logEvent('connection-seen', error, 'error');
+      }
     }
     
     // 如果没有任何客户端和房间，检查是否需要轮换密钥
@@ -546,9 +569,11 @@ export class ChatRoom {  constructor(state, env) {
       const pendingRotation = await this.state.storage.get('pendingKeyRotation');
       if (pendingRotation) {
         console.log('没有活跃客户端或房间，执行密钥轮换...');
-        await this.state.storage.delete('rsaKeyPair');        await this.state.storage.delete('pendingKeyRotation');
+        await this.state.storage.delete('rsaKeyPair');
+        await this.state.storage.delete('pendingKeyRotation');
         this.keyPair = null;
-        await this.initRSAKeyPair();
+        this.keyInitPromise = null;
+        await this.ensureKeyPair();
       }
     }
     

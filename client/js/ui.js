@@ -476,16 +476,19 @@ export function generateLoginForm(isModal = false) {
 		<div class="input-group">
 			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="">
 			<label for="password${idPrefix}" class="floating-label">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
+			<button type="button" class="pwd-random" title="Generate a random password">Random</button>
 		</div>
 		<button type="submit" class="login-btn">${t('ui.enter', 'ENTER')}</button>
 	`;
 }
 export function openLoginModal() {
 	const modal = document.createElement('div');
-	modal.className = 'login-modal';
+	modal.className = 'login-modal open';
 	modal.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card"><button class="login-modal-close login-modal-close-abs">&times;</button><h1>${t('ui.enter_node', 'Enter a Room')}</h1><form id="login-form-modal">${generateLoginForm(true)}</form></div>`;
 	document.body.appendChild(modal);
 	modal.querySelector('.login-modal-close').onclick = () => modal.remove();
+	const modalBg = modal.querySelector('.login-modal-bg');
+	if (modalBg) modalBg.onclick = () => modal.remove();
 	preventSpaceInput(modal.querySelector('#userName-modal'));
 	preventSpaceInput(modal.querySelector('#roomName-modal'));
 	preventSpaceInput(modal.querySelector('#password-modal'));	const form = modal.querySelector('#login-form-modal');
@@ -575,7 +578,38 @@ export function autofillRoomPwd(formPrefix = '') {
 
 // 初始化登录表单
 // Initialize login form
+let pwdRandomBound = false;
+
+function randomPassword(len) {
+	const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+	let out = '';
+	while (out.length < len) {
+		const buf = new Uint8Array(16);
+		crypto.getRandomValues(buf);
+		for (const b of buf) {
+			if (b < 232) {
+				out += alphabet[b % alphabet.length];
+				if (out.length === len) break;
+			}
+		}
+	}
+	return out;
+}
+
 export function initLoginForm() {
+	if (!pwdRandomBound) {
+		pwdRandomBound = true;
+		document.addEventListener('click', (event) => {
+			const btn = event.target && event.target.closest ? event.target.closest('.pwd-random') : null;
+			if (!btn) return;
+			const group = btn.closest('.input-group');
+			const input = group && group.querySelector('input[type="password"]');
+			if (!input) return;
+			input.value = randomPassword(10);
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+	}
+
 	const loginFormContainer = document.getElementById('login-form');
 	if (loginFormContainer && loginFormContainer.children.length === 0) {
 		// 只有当登录表单为空时才初始化

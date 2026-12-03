@@ -12,9 +12,20 @@
 
 const MAX_FIELD = 15;        // must match the login form maxlength
 const NTAG213_BYTES = 144;   // user memory of NTAG213
-const SAFE_BYTES = 120;      // leave headroom for the NDEF record itself
+const NTAG215_BYTES = 504;   // user memory of NTAG215
+
+// NFC Forum URI well-known record prefix identifiers (subset we may emit).
+const URI_PREFIXES = [
+	[0x01, 'http://www.'],
+	[0x02, 'https://www.'],
+	[0x03, 'http://'],
+	[0x04, 'https://'],
+	[0x05, 'tel:'],
+	[0x06, 'mailto:']
+];
 
 let stylesInjected = false;
+let deniedListenerBound = false;
 
 function injectStyles() {
 	if (stylesInjected) return;
@@ -88,19 +99,42 @@ export function buildNfcLink(room, pwd, base) {
 	return url;
 }
 
-// Rough capacity check. The NDEF URI record adds ~15 bytes; https:// is
-// abbreviated by the URI prefix table, so the raw URL length is a fair proxy.
+// Exact on-tag size of a single NDEF URI record, including TLV framing.
+//   NDEF record: flags(1) + type length(1) + payload length(1) + 'U'(1)
+//                + URI prefix code(1) + UTF-8 bytes of the abbreviated URI
+//   Tag framing: NDEF TLV tag(1) + TLV length(1) + NDEF + terminator(1)
+export function nfcTagBytes(url) {
+	let prefixCode = 0;
+	let rest = url || '';
+	for (const [code, prefix] of URI_PREFIXES) {
+		if (rest.startsWith(prefix)) {
+			prefixCode = code;
+			rest = rest.slice(prefix.length);
+			break;
+		}
+	}
+	const restBytes = new TextEncoder().encode(rest).length;
+	const payloadLen = 1 + restBytes;
+	const ndefLen = 4 + payloadLen;
+	const tagBytes = ndefLen + 3;
+	return { prefixCode, restBytes, ndefLen, tagBytes };
+}
+
+// Capacity check against real tag user memory.
 export function nfcLinkBudget(url) {
-	const chars = (url || '').length;
+	const { tagBytes } = nfcTagBytes(url);
 	return {
-		chars,
-		fitsNtag213: chars <= SAFE_BYTES,
-		fitsNtag215: chars <= NTAG213_BYTES * 3
+		chars: (url || '').length,
+		bytes: tagBytes,          // displayed on-tag size (NDEF + TLV)
+		tagBytes,
+		fitsNtag213: tagBytes <= NTAG213_BYTES,
+		fitsNtag215: tagBytes <= NTAG215_BYTES
 	};
 }
 
 function showBanner(text) {
 	injectStyles();
+	document.querySelectorAll('.nfc-banner').forEach((el) => el.remove());
 	const el = document.createElement('div');
 	el.className = 'nfc-banner';
 	el.textContent = text;
@@ -128,9 +162,23 @@ export function applyNfcHash() {
 	// Erase the fragment before anything else happens.
 	stripHash();
 
-	const room = data.room.slice(0, MAX_FIELD);
-	const pwd = data.pwd.slice(0, MAX_FIELD);
+	// The login form allows at most 15 characters. A longer link used to be cut
+	// silently, which put the visitor in a different room than the tag names.
+	if (data.room.length > MAX_FIELD || data.pwd.length > MAX_FIELD) {
+		showBanner('This tag link is not valid: room name and password can have at most ' + MAX_FIELD + ' characters.');
+		return false;
+	}
+
+	const room = data.room;
+	const pwd = data.pwd;
 	const name = data.name.slice(0, MAX_FIELD);
+
+	if (!deniedListenerBound) {
+		deniedListenerBound = true;
+		window.addEventListener('ntagio:room-denied', () => {
+			showBanner('This node does not allow that room. Check the room name on your tag.');
+		});
+	}
 
 	fillField('userName', name);
 	fillField('roomName', room);
@@ -208,11 +256,18 @@ export function bindNfcSettings(root) {
 	const meta = document.createElement('div');
 	meta.style.marginTop = '6px';
 	if (budget.fitsNtag213) {
-		meta.innerHTML = `<b>${budget.chars}</b> characters — fits NTAG213 (144 B) and NTAG215.`;
+		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — fits NTAG213 (144 B) and NTAG215 (504 B).`;
+	} else if (budget.fitsNtag215) {
+		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — <span class="nfc-warn">too long for NTAG213, use NTAG215</span>.`;
 	} else {
-		meta.innerHTML = `<b>${budget.chars}</b> characters — <span class="nfc-warn">too long for NTAG213, use NTAG215</span>.`;
+		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — <span class="nfc-warn">too long for both tags, shorten the room name</span>.`;
 	}
 	preview.appendChild(meta);
+
+	const verify = document.createElement('div');
+	verify.style.marginTop = '6px';
+	verify.textContent = 'After writing, read the tag back with NFC Tools and compare it with the link above.';
+	preview.appendChild(verify);
 
 	btn.onclick = async () => {
 		try {

@@ -235,6 +235,21 @@ body {
 	box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 
+.pwd-random {
+	position: absolute;
+	right: 12px;
+	top: 50%;
+	transform: translateY(-50%);
+	background: none;
+	border: none;
+	color: var(--color-accent);
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	font-family: inherit;
+	padding: 6px;
+}
+
 /* Floating label (animation handled in form-animation.css) */
 .floating-label {
 	position: absolute;
@@ -480,9 +495,8 @@ body {
 	align-items: center;
 	justify-content: center;
 	padding: 0;
-	margin: 0 0 1px 2px;
-	box-shadow: 0 2px 8px rgba(10, 132, 255, 0.35);
 	margin: 0 0 2px 8px;
+	box-shadow: 0 2px 8px rgba(10, 132, 255, 0.35);
 	transition: background-color 0.2s ease, transform 0.15s ease;
 }
 

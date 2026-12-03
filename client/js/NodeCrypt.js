@@ -35,6 +35,7 @@ class NodeCrypt {
 			onClientSecured: callbacks.onClientSecured || null,
 			onClientList: callbacks.onClientList || null,
 			onClientMessage: callbacks.onClientMessage || null,
+			onRoomDenied: callbacks.onRoomDenied || null,
 		};
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
 		try {
@@ -134,6 +135,7 @@ class NodeCrypt {
 		this.callbacks.onClientSecured = null;
 		this.callbacks.onClientList = null;
 		this.callbacks.onClientMessage = null;
+		this.callbacks.onRoomDenied = null;
 		this.clientEc = null;
 		this.serverKeys = null;
 		this.serverShared = null;
@@ -375,6 +377,19 @@ class NodeCrypt {
 	async onClose(event) {
 		this.logEvent('onClose', event);
 		this.disconnect();
+		// 4403: the node's room allow-list refused this room. Do not retry.
+		if (event && event.code === 4403) {
+			this.credentials = null;
+			this.stopReconnect();
+			if (this.callbacks.onRoomDenied) {
+				try {
+					this.callbacks.onRoomDenied()
+				} catch (error) {
+					this.logEvent('onClose-room-denied-callback', error, 'error')
+				}
+			}
+			return
+		}
 		if (this.credentials) {
 			this.startReconnect()
 		}
@@ -390,11 +405,16 @@ class NodeCrypt {
 	// Log events for debugging
 	// 记录事件日志用于调试
 	logEvent(source, message, level) {
-		if (this.config.debug) {
-			const date = new Date(),
-				dateString = date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2) + ' ' + ('0' + date.getHours()).slice(-2) + ':' + ('0' + date.getMinutes()).slice(-2) + ':' + ('0' + date.getSeconds()).slice(-2);
-			console.log('[' + dateString + ']', (level ? level.toUpperCase() : 'INFO'), source + (message ? ':' : ''), (message ? message : ''))
+		if (!this.config.debug) return;
+		let safeMessage = message;
+		if (source === 'onMessage' && typeof message === 'string') {
+			safeMessage = { bytes: message.length };
+		} else if (source === 'onMessage-client-decrypted' || source === 'onMessage-server-decrypted') {
+			safeMessage = { action: message && message.a ? message.a : '' };
 		}
+		const date = new Date(),
+			dateString = date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2) + ' ' + ('0' + date.getHours()).slice(-2) + ':' + ('0' + date.getMinutes()).slice(-2) + ':' + ('0' + date.getSeconds()).slice(-2);
+		console.log('[' + dateString + ']', (level ? level.toUpperCase() : 'INFO'), source + (safeMessage ? ':' : ''), (safeMessage ? safeMessage : ''))
 	}
 
 	// Check if connection is open

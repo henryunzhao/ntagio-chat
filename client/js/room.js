@@ -108,7 +108,6 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 	let closed = false;
 	const callbacks = {
 		onServerClosed: () => {
-			setStatus('Node connection closed');
 			if (onResult && !closed) {
 				closed = true;
 				onResult(false)
@@ -128,6 +127,13 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 				onResult(true)
 			}
 			addSystemMsg(t('system.secured', 'connection secured'))
+			addSystemMsg('Room ready — open Settings → NFC Tap Link to copy your tag link.')
+		},
+		onRoomDenied: () => {
+			const text = 'This node does not allow that room. Check the room name on your tag.';
+			roomsData[idx].messages.push({ type: 'system', text });
+			if (activeRoomIndex === idx) addSystemMsg(text, true);
+			window.dispatchEvent(new CustomEvent('ntagio:room-denied', { detail: { room: roomName } }))
 		},
 		onClientSecured: (user) => handleClientSecured(idx, user),
 		onClientList: (list, selfId) => handleClientList(idx, list, selfId),

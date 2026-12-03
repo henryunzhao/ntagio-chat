@@ -89,7 +89,7 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 window.config = {
 	wsAddress: `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`, // WebSocket 服务器地址 / WebSocket server address
 	//wsAddress: `wss://crypt.works`,
-	debug: true                       // 是否开启调试模式 / Enable debug mode
+	debug: false                      // 生产版关闭调试 / Debug off in production
 };
 
 // 在文档开始加载前就初始化语言设置，防止闪烁

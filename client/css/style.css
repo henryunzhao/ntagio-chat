@@ -94,7 +94,7 @@
 /* ---------------- Settings sidebar ---------------- */
 
 .settings-sidebar {
-	width: 280px;
+	width: 260px;
 	background: rgba(255, 255, 255, 0.9);
 	-webkit-backdrop-filter: saturate(180%) blur(24px);
 	backdrop-filter: saturate(180%) blur(24px);
@@ -1787,4 +1787,20 @@ h2 {
 	background: rgba(255, 255, 255, 0.72);
 	-webkit-backdrop-filter: blur(10px);
 	backdrop-filter: blur(10px);
+}
+
+/* V2.1 - file message bubbles must not collapse around a long file name */
+.bubble:has(.file-message) {
+	min-width: min(260px, 78vw);
+}
+
+.file-message .file-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+}
+
+.file-message .file-meta {
+	white-space: nowrap;
 }

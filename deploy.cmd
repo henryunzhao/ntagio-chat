@@ -153,7 +153,7 @@ echo.
 echo Dependencies could not be installed - the computer is probably
 echo offline, or a firewall is blocking npm.
 echo.
-echo   Log: %DEPLOY_LOG%
+echo   Log (if created): %DEPLOY_LOG%
 echo   Nothing was published. Fix the connection and run deploy.cmd
 echo   again.
 echo.

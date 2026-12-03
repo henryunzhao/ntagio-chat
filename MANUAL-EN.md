@@ -25,6 +25,10 @@ just taps.
 You do **not** need: a domain name, a web host, a subscription, an Apple
 Developer account, or an app from any store.
 
+Messages are live only: both people must keep the room open at the same time to
+exchange messages. Nothing is stored offline, and closing the page loses the
+conversation.
+
 ---
 
 ## 1. Install Node.js (only for deploying from your computer)
@@ -219,13 +223,15 @@ Redeploy or wait for the worker to pick up the new variables.
 |---|---|
 | `deploy.cmd` says Node.js was not found | Install Node.js LTS from nodejs.org, then run it again |
 | It says a `workers.dev` subdomain is needed | One-time setup: dashboard → Workers and Pages → Set up a subdomain, then run it again |
-| You redeployed from the dashboard and your variables vanished | Run `npm run deploy` (it passes `--keep-vars`), not a bare `wrangler deploy` |
+| You redeployed and your variables vanished | Check that `keep_vars = true` is still in `wrangler.toml`. Re-add the variables in the dashboard |
 | Deploy stops with a login error | Run `deploy.cmd` again and complete the browser login. Nothing is half-written |
 | Deploy succeeds but no URL is printed | Copy the address manually from the Cloudflare dashboard |
 | Tapping the tag does nothing | NFC is off, the screen is asleep, a thick case is in the way, or the tag holds no URI record |
 | The page opens but shows the login form with empty fields | The tag was written without `#room=...`, or the app was updated and the tag is stale. Re-copy the link from Settings |
 | The room loads but is empty | The other person has not tapped yet, or they are on a different node URL |
 | The other person cannot get in | Room name or password typo — both are case-sensitive |
+| "This node does not allow that room" | The node has an allow-list (`ALLOWED_ROOMS`) and the tag's room is not on it. Fix the room name on the tag or add it to the list |
+| "This tag link is not valid" | The room name or password on the tag is longer than 15 characters. Shorten it and rewrite the tag |
 | "Could not join — check the link on your tag" | The link on the tag is truncated. Rewrite it, or shorten the room name |
 | Someone joined but messages never arrive | One side is on a network that blocks WebSockets (rare corporate Wi-Fi). Try mobile data |
 

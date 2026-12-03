@@ -1,6 +1,6 @@
 {
   "name": "ntagio-chat",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "description": "NTAGIO - NFC one-tap encrypted chat kit by BIANTIE LA",
   "main": "worker/index.js",
   "scripts": {

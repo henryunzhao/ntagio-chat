@@ -198,8 +198,11 @@
       <p>Cloudflare asks every account to choose a <code>workers.dev</code>
       subdomain once, before the first publish. If the deployment stops with a
       subdomain message: open the Cloudflare dashboard → <strong>Workers and
-      Pages → Set up a subdomain</strong>, pick any free name, then run the
-      button again. Nothing is left half-written.</p>
+      Pages → Set up a subdomain</strong>, pick any free name, then open your
+      existing <strong>ntagio-chat</strong> project and click
+      <strong>Retry deployment</strong>. Do <strong>not</strong> press the Deploy
+      to Cloudflare button again — that would create a second GitHub repository
+      (for example ntagio-chat-2).</p>
     </details>
 
     <div class="alt">
@@ -207,13 +210,13 @@
       <p>Download the Windows portable deployer. Unzip it, double-click
       <code>deploy.cmd</code> and follow the prompts. Node is bundled, so
       nothing needs to be installed first.</p>
-      <p><a class="dl-btn" href="https://github.com/henryunzhao/ntagio-chat/releases/latest/download/ntagio-portable-v1.0.zip" rel="noopener">
+      <p><a class="dl-btn" href="https://github.com/henryunzhao/ntagio-chat/releases/latest/download/ntagio-portable-win.zip" rel="noopener">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 17.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         Download portable deployer
       </a></p>
-      <p class="file-meta">ntagio-portable-v1.0.zip · 67.4 MB · Windows only</p>
+      <p class="file-meta">ntagio-portable-win.zip · Windows only</p>
       <p class="muted">On macOS or Linux, use the Deploy to Cloudflare button
       above instead.</p>
     </div>
@@ -231,6 +234,9 @@
       <strong>Copy</strong>. The panel also shows whether the link fits an
       NTAG213 or needs an NTAG215 tag.</li>
     </ul>
+    <p><strong>Live room only — both people must keep the room open at the same
+    time to exchange messages. Nothing is stored offline; closing the page loses
+    the conversation.</strong></p>
     <p class="muted">The room and password sit after the <code>#</code> in the
     link, so they stay inside the browser and are never sent to the server.
     Keep the password safe — there is no reset.</p>
@@ -245,6 +251,8 @@
       <li>Install the free <strong>NFC Tools</strong> app (iOS or Android).</li>
       <li>Choose <strong>Write → Add a record → URL / URI</strong>, paste the
       link, then hold the phone against the tag.</li>
+      <li>On iPhone, tap the <strong>top edge near the camera</strong> — the NFC
+      antenna is there. On Android, use the center of the back.</li>
       <li>Read the tag back to confirm, then lock your phone and tap it once to
       test.</li>
     </ul>
@@ -263,6 +271,9 @@
         URL / URI record.</li>
         <li><strong>Link truncated on the tag:</strong> shorten the room name
         or use an NTAG215, then rewrite.</li>
+        <li><strong>Still opens the NTAGIO setup page:</strong> the tag still
+        holds the factory link. Use NFC Tools to overwrite it with your personal
+        <code>*.workers.dev/#room=...&amp;pwd=...</code> link, then read it back.</li>
       </ul>
     </details>
   </div>
