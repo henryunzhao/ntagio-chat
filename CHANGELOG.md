@@ -8,10 +8,11 @@
 - Fixed: browser debug mode is off in the shipped build; decrypted chat content is no longer written to the console.
 - Changed: NFC capacity hint now counts the exact NDEF URI record plus TLV framing (URI prefix compression, UTF-8 bytes) against 144 B / 504 B tag memory, and still asks for a read-back-and-compare after writing.
 - Changed: setup page says "Retry deployment" for the subdomain case, explains iPhone antenna position and the live-room-only behaviour, links to the versionless portable ZIP, and warns that pressing Deploy twice creates a second GitHub repo.
-- Changed: consolidated the landing page to a single source at `site/setup/index.html`; `/*` rewrites to `/setup/:splat` so `/` and `/setup` both serve it.
+- Changed: consolidated the landing page to a single canonical `site/index.html`; `/setup` and `/setup/` rewrite to it explicitly.
 - Added: `.github/workflows/portable-bundle.yml` rebuilds and verifies the portable release asset from source on every relevant push, so the downloadable ZIP cannot silently fall behind the code.
 - Changed: the portable deployer is rebuilt from the 2.2.0 `dist/`, `worker/` and `wrangler.toml`, and shipped as `ntagio-portable-win.zip`. The old `[vars] MODE = "chat"` is gone and `keep_vars = true` is present in the shipped config.
 - Added: a Random button next to the password field, and a post-join hint on how to copy the NFC tap link.
+- Changed: the chat interface now uses a consolidated modern design layer (`client/css/modern.css`) with Inter typography, neutral surfaces, refined bubbles, composer and panels. All JavaScript selectors are unchanged.
 
 ## 2.1.0
 - Fixed: file message bubbles collapsed (file name cut to one letter, size wrapped).
