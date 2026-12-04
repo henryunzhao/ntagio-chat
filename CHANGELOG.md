@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.03 (translation fixes)
+- Fixed (i18n): four strings that existed only in Chinese (`nfc.bytes_215`, `nfc.open_room_first2`, `nfc.use_215`, `system.room_bad`) are now present in all five languages.
+- Fixed (i18n): Spanish, French and German `file.files_selected` were missing the `{count}` / `{size}` placeholders, so the file count and total size never appeared. All languages now carry both placeholders.
+- Fixed (i18n): French was missing 18 keys (help text, meta tags, notifications, system errors); the interface showed English in those places. All five dictionaries now have the same 178 keys.
+- Added (CI): a check that every language dictionary has the same number of keys, to catch future translation drift.
+
 ## 3.1.02 (merged refinements)
 - Changed: `deploy.cmd` now uses the prebuilt `dist/` when present (no local rebuild on the buyer's machine) and ends with a clear "create your first room NOW" reminder, since the first room creator owns the node.
 - Fixed (mobile): the last chat bubbles were hidden behind the fixed message bar; bottom padding on `.chat-area` now clears it (96px).
