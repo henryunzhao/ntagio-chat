@@ -1,15 +1,20 @@
-// Avatar utilities: photorealistic photos by default, DiceBear illustration optional.
-// 头像工具：默认真人照片，可切换 DiceBear 插画。
+// Avatar utilities.
+// - Other people always get a deterministic illustration from their nickname.
+// - Only your own avatar is controlled by Settings: illustration (default) or
+//   one of 12 bundled AI-generated sample photos, with gender + "shuffle".
+// 头像工具：
+// - 他人头像始终由昵称生成插画，不受本机设置影响。
+// - 设置里只控制「我的头像」：默认插画；可选 12 张内置 AI 示例照片，并按性别挑选/换一张。
 import * as dicebearCore from '@dicebear/core';
 import * as dicebearMicah from '@dicebear/micah';
 
-// Predefined background colors for the illustration fallback
-// 插画模式预设背景色
 const bgColors = ["f87171", "fb923c", "09acf4", "fb923c", "f472b6", "a78bfa", "34d399"];
-const AVATAR_COUNT = 12;
+const PHOTO_GROUPS = {
+	male: ['01', '02', '03', '04', '05', '06'],
+	female: ['07', '08', '09', '10', '11', '12']
+};
+const SELF_SENTINEL = '__self__';
 
-// Stable string hash (same name always maps to the same avatar)
-// 稳定字符串哈希（同一昵称永远对应同一张头像）
 function hashString(str) {
 	let hash = 0;
 	for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
@@ -20,36 +25,82 @@ function pickColor(seed) {
 	return bgColors[hashString(seed) % bgColors.length];
 }
 
-// Which avatar style is active: 'photo' (default) or 'illustration'
-// 当前头像风格：'photo'（默认）或 'illustration'
-export function getAvatarStyle() {
+function readSettings() {
 	try {
-		const settings = JSON.parse(localStorage.getItem('settings') || '{}');
-		return settings.avatarStyle === 'illustration' ? 'illustration' : 'photo';
+		return JSON.parse(localStorage.getItem('settings') || '{}') || {};
 	} catch {
-		return 'photo';
+		return {};
 	}
 }
 
-export function setAvatarStyle(style) {
+function writeSettings(patch) {
 	try {
-		const settings = JSON.parse(localStorage.getItem('settings') || '{}');
-		settings.avatarStyle = style === 'illustration' ? 'illustration' : 'photo';
+		const settings = { ...readSettings(), ...patch };
+		delete settings.avatarStyle; // legacy global switch is no longer used
 		localStorage.setItem('settings', JSON.stringify(settings));
-	} catch { /* storage unavailable — keep going with in-memory default */ }
+	} catch { /* storage unavailable — in-memory defaults still work */ }
 }
 
-// Photo avatar as an <img> tag. Relative path works under any base path / Pages subpath.
-// 真人头像 <img> 标签，相对路径兼容任意部署子路径。
-function createPhotoHTML(userName) {
-	const n = (hashString(userName || '?') % AVATAR_COUNT) + 1;
-	const src = './avatars/' + String(n).padStart(2, '0') + '.webp';
-	const safe = (userName || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	return '<img class="avatar-photo" src="' + src + '" alt="' + safe + '" loading="lazy">';
+// 'illustration' (default) or 'photo'
+export function getAvatarMode() {
+	return readSettings().avatarMode === 'photo' ? 'photo' : 'illustration';
 }
 
-// Illustration avatar as inline SVG (original DiceBear behaviour)
-// 插画头像内联 SVG（原 DiceBear 行为）
+export function setAvatarMode(mode) {
+	writeSettings({ avatarMode: mode === 'photo' ? 'photo' : 'illustration' });
+}
+
+// 'female' (default) or 'male' — only applies to your own photo avatar
+export function getAvatarGender() {
+	return readSettings().avatarGender === 'male' ? 'male' : 'female';
+}
+
+export function setAvatarGender(gender) {
+	writeSettings({ avatarGender: gender === 'male' ? 'male' : 'female' });
+}
+
+export function getAvatarPhotoIndex() {
+	const n = Number(readSettings().avatarPhotoIndex);
+	return Number.isInteger(n) && n >= 0 && n < 6 ? n : 0;
+}
+
+// Rotate within the selected gender pool so a name never gets a mismatched photo.
+export function nextAvatarPhoto() {
+	const next = (getAvatarPhotoIndex() + 1) % 6;
+	writeSettings({ avatarPhotoIndex: next });
+	refreshAllAvatars();
+	return next;
+}
+
+function currentSelfName() {
+	try {
+		if (typeof window === 'undefined' || typeof window.__ncGetActiveRoom !== 'function') return '';
+		return window.__ncGetActiveRoom()?.myUserName || '';
+	} catch {
+		return '';
+	}
+}
+
+function isSelfName(name) {
+	if (name === SELF_SENTINEL) return true;
+	const self = currentSelfName();
+	return !!self && name === self;
+}
+
+function escapeAttr(value) {
+	return (value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Bundled sample photo for your own avatar only.
+function createSelfPhotoHTML() {
+	const group = PHOTO_GROUPS[getAvatarGender()];
+	const file = group[getAvatarPhotoIndex()];
+	const src = './avatars/' + file + '.webp';
+	const alt = currentSelfName() || 'My avatar';
+	return '<img class="avatar-photo" src="' + src + '" alt="' + escapeAttr(alt) + '" loading="lazy">';
+}
+
+// Illustration for other people (and for you when illustration mode is selected).
 function createIllustrationSVG(userName) {
 	return dicebearCore.createAvatar(dicebearMicah, {
 		seed: userName,
@@ -58,26 +109,39 @@ function createIllustrationSVG(userName) {
 	}).toString();
 }
 
-// Public API — same signature as before so all call sites keep working.
-// 公共 API —— 签名不变，所有调用点无需修改。
-export function createAvatarSVG(userName) {
-	if (getAvatarStyle() === 'photo') return createPhotoHTML(userName);
-	return createIllustrationSVG(userName);
+// Public API — signature unchanged, all call sites keep working.
+export function createAvatarSVG(userName, isSelf = false) {
+	const name = userName || '';
+	const self = isSelf || name === SELF_SENTINEL || isSelfName(name);
+	if (self && getAvatarMode() === 'photo') return createSelfPhotoHTML();
+	return createIllustrationSVG(name === SELF_SENTINEL ? 'me' : name);
 }
 
-// Re-render every avatar currently on screen after a style switch, no page reload.
-// 切换风格后无刷新重渲染当前所有头像。
+let lastSelfName = '';
+
+// Re-render avatars in place after a setting change. Only your own avatar
+// changes; other members stay deterministic from their nicknames.
 export function refreshAllAvatars() {
+	const selfName = currentSelfName();
 	const nodes = document.querySelectorAll('.avatar[data-avatar-name]');
 	nodes.forEach(el => {
-		const name = el.getAttribute('data-avatar-name') || '';
-		const html = createAvatarSVG(name).replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+		let name = el.getAttribute('data-avatar-name') || '';
+		const markedSelf = el.dataset.avatarSelf === 'true' || el.dataset.avatarPreview === 'self';
+		if (!markedSelf && el.getAttribute('data-avatar-self') !== 'false' && selfName && name === lastSelfName && name !== selfName) {
+			el.setAttribute('data-avatar-name', selfName);
+			name = selfName;
+		}
+		if (name === SELF_SENTINEL && selfName && !markedSelf) {
+			el.setAttribute('data-avatar-name', selfName);
+			name = selfName;
+		}
+		const self = markedSelf || (el.getAttribute('data-avatar-self') !== 'false' && selfName && name === selfName);
+		const html = createAvatarSVG(name, self).replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
 		el.innerHTML = html;
 	});
+	lastSelfName = selfName;
 }
 
-// Listen for the style-change event fired from the settings panel.
-// 监听设置面板触发的风格切换事件。
 if (typeof window !== 'undefined') {
 	window.addEventListener('avatarStyleChange', refreshAllAvatars);
 }

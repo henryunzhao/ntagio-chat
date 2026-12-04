@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.05 (avatar & dialog polish)
+- Fixed (settings): native browser `alert()` / `confirm()` / `prompt()` popups are replaced with a themed in-app dialog that uses the same rounded card, accent buttons and backdrop as the rest of the UI.
+- Changed (avatars): avatar settings now affect **only your own avatar**. Other members always get a DiceBear illustration derived from their nickname, so a photo can never contradict someone else's name or gender.
+- Changed (avatars): illustrations are the default again. Sample photos are opt-in, with female/male pools (`01`–`06` / `07`–`12`) and a "Shuffle" button that rotates only within the selected pool.
+- Fixed (provenance): the 12 WebP portraits are documented as AI-generated sample images, not real users and not stock photos. The note is in Settings and in `client/public/avatars/README.md`; no third-party licence claims remain.
+- Updated: all five languages now carry 193 unique keys, including the new dialog, avatar and notification strings.
+- Packaging: CI now uploads both `ntagio-chat-v3.1.05.zip` (source kit) and the rebuilt `ntagio-portable-win.zip` to Release v3.1; the permanent v1.0 base asset stays untouched.
+
 ## 3.1.04 (photorealistic avatars)
 - Added: 12 built-in photorealistic avatars (6 men, 6 women, diverse looks) replace the default cartoon avatars. They are bundled locally (~67 KB total WebP), require no network, and are fixed per nickname by hash so the same name always gets the same face.
 - Added: Settings → Your profile → Avatar style switch, with "Photos" (default) and "Illustrations" (original DiceBear). Switching re-renders every avatar in place without leaving the room.

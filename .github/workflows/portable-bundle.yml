@@ -41,6 +41,8 @@ env:
   # Uploaded to v3.1 with --clobber; never written back to v1.0.
   RELEASE_TAG: v3.1
   ASSET: ntagio-portable-win.zip
+  # Source kit for this patch release, uploaded to the same v3.1 Release.
+  SOURCE_ASSET: ntagio-chat-v3.1.05.zip
 
 jobs:
   rebuild:
@@ -106,7 +108,25 @@ jobs:
           grep -q 'prebuilt app' deploy.cmd
           grep -q 'login-modal open' dist/assets/*.js
           ! grep -q 'debug:!0' dist/assets/*.js
-          python3 -c "import re,sys;s=open('client/js/util.i18n.js',encoding='utf-8').read();ls=['en','zh','es','fr','de'];m={l:re.search(r'\n\s{1,2}'+l+r':\s*\{',s).start() for l in ls};o=sorted(m.items(),key=lambda x:x[1]);e=s.index('export function t');info={l:(len(re.findall(r\"'([a-z_]+\.[a-z_0-9]+)'\s*:\",s[m[l]:o[i+1][1] if i+1<len(o) else e])),len(set(re.findall(r\"'([a-z_]+\.[a-z_0-9]+)'\s*:\",s[m[l]:o[i+1][1] if i+1<len(o) else e])))) for i,(l,_) in enumerate(o)};print('i18n (entries,unique)',info);sys.exit(0 if len(set(u for _,u in info.values()))==1 and all(n==u for n,u in info.values()) else 1)"
+          grep -q 'AI-generated sample portraits' client/public/avatars/README.md
+          ! grep -Eq '(^|[^[:alnum:]_])(alert|confirm)\(' dist/assets/*.js
+          python3 - <<'PY'
+          import re, sys
+          s = open('client/js/util.i18n.js', encoding='utf-8').read()
+          langs = ['en', 'zh', 'es', 'fr', 'de']
+          starts = {l: re.search(r'\n\s{1,2}' + l + r':\s*\{', s).start() for l in langs}
+          ordered = sorted(starts.items(), key=lambda x: x[1])
+          end = s.index('export function t')
+          info = {}
+          for i, (lang, _) in enumerate(ordered):
+              block = s[starts[lang]:ordered[i + 1][1] if i + 1 < len(ordered) else end]
+              keys = re.findall(r"""['"]([a-z_]+\.[a-z_0-9]+)['"]\s*:""", block)
+              info[lang] = (len(keys), len(set(keys)))
+          print('i18n (entries,unique)', info)
+          unique_counts = {u for _, u in info.values()}
+          ok = len(unique_counts) == 1 and all(n == u for n, u in info.values())
+          sys.exit(0 if ok else 1)
+          PY
 
       - name: Repack
         run: |
@@ -129,9 +149,28 @@ jobs:
           echo "entries: $(unzip -l "$ASSET" | tail -1 | awk '{print $2}')"
           echo "size:    $(stat -c%s "$ASSET") bytes"
 
-      - name: Replace release asset
+      - name: Build source kit
+        run: |
+          set -e
+          rm -rf source
+          mkdir -p source/ntagio-chat
+          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/ntagio-chat
+          cd source
+          zip -qr "../$SOURCE_ASSET" ntagio-chat
+          cd ..
+          unzip -tq "$SOURCE_ASSET"
+          top=$(unzip -l "$SOURCE_ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
+          test "$top" = "ntagio-chat" || { echo "unexpected source top level: $top"; exit 1; }
+          unzip -p "$SOURCE_ASSET" ntagio-chat/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
+          unzip -p "$SOURCE_ASSET" ntagio-chat/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
+          echo "source entries: $(unzip -l "$SOURCE_ASSET" | tail -1 | awk '{print $2}')"
+          echo "source size:    $(stat -c%s "$SOURCE_ASSET") bytes"
+
+      - name: Replace release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
           gh release view "$RELEASE_TAG" >/dev/null || gh release create "$RELEASE_TAG" --generate-notes
           gh release upload "$RELEASE_TAG" "$ASSET" --clobber
+          gh release upload "$RELEASE_TAG" "$SOURCE_ASSET" --clobber

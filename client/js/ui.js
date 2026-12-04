@@ -22,6 +22,7 @@ import {
 import {
 	t
 } from './util.i18n.js';
+import { showAlert } from './util.dialog.js';
 import {
 	updateChatInputStyle
 } from './chat.js';
@@ -82,12 +83,7 @@ function copyToClipboard(text, successMessage = t('action.copied', 'Copied to cl
 // Show fallback copy method
 // 显示降级复制方法
 function showFallbackCopy(text, prefix) {
-	if (typeof prompt === 'function') {
-		prompt(prefix, text);
-	} else {
-		// For environments where prompt is not available
-		window.addSystemMsg && window.addSystemMsg(t('action.copy_not_supported', 'Copy not supported in this environment'));
-	}
+	showAlert(`${prefix}\n${text}`, { title: t('action.copy_manually', 'Copy this link manually') });
 }
 
 // Execute menu action with error handling
@@ -315,10 +311,10 @@ export function createUserItem(user, isMe) {
 	div.className = 'member' + (isMe ? ' me' : '') + (isPrivateTarget ? ' private-chat-active' : '');
 	const rawName = user.userName || user.username || user.name || '';
 	const safeUserName = escapeHTML(rawName);
-	div.innerHTML = `<span class="avatar" data-avatar-name="${safeUserName}"></span><div class="member-info"><div class="member-name">${safeUserName}${isMe?t('ui.me', ' (me)'):''}</div></div>`;
+	div.innerHTML = `<span class="avatar" data-avatar-name="${safeUserName}"${isMe ? ' data-avatar-self="true"' : ''}></span><div class="member-info"><div class="member-name">${safeUserName}${isMe?t('ui.me', ' (me)'):''}</div></div>`;
 	const avatarEl = div.querySelector('.avatar');
 	if (avatarEl) {
-		const svg = createAvatarSVG(rawName);
+		const svg = createAvatarSVG(rawName, isMe);
 		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
 		avatarEl.innerHTML = cleanSvg
 	}

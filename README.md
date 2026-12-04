@@ -65,3 +65,11 @@ possession of the tag remains the real access boundary.
 Built on [NodeCrypt](https://github.com/shuaiplus/nodecrypt) by shuaiplus,
 ISC license. This fork adds the NFC tap-link layer, one-click deployment and
 the packaging around it. See [LICENSE](LICENSE) for the full ISC terms.
+
+### Avatar assets
+
+The optional sample photos in `client/public/avatars/` are AI-generated for
+this project; they are not real people or stock-library photos. See
+[`client/public/avatars/README.md`](client/public/avatars/README.md) for the
+exact provenance and usage notes. The app defaults to generated illustrations,
+and avatar settings only affect your own avatar.

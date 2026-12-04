@@ -5,6 +5,7 @@ import {
 	on,
 	createElement
 } from './util.dom.js';
+import { showAlert } from './util.dialog.js';
 
 // Process and compress image file
 // 处理并压缩图片文件
@@ -126,7 +127,7 @@ export function setupImagePaste(inputSelector) {
 				if (!file) continue;
 
 				if (file.size > 8 * 1024 * 1024) {
-					alert(t('tooLarge'));
+					showAlert(t('tooLarge'));
 					continue;
 				}
 
@@ -192,7 +193,7 @@ export function setupImageSend({
 			// Check file size
 			// 检查文件大小
 			if (file.size > 5 * 1024 * 1024) {
-				alert(t('tooLarge'));
+				showAlert(t('tooLarge'));
 				return
 			}
 			
@@ -218,7 +219,7 @@ export function setupImageSend({
 					// Check file size
 					// 检查文件大小
 					if (file.size > 5 * 1024 * 1024) {
-						alert(t('tooLarge'));
+						showAlert(t('tooLarge'));
 						continue
 					}
 					

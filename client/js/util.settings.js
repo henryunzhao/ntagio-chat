@@ -22,6 +22,16 @@ import { t, setLanguage, getCurrentLanguage, initI18n, getAvailableLanguages } f
 // NFC tap-link block (BIANTIE LA geek kit fork)
 import { nfcSettingsSectionHtml, bindNfcSettings } from './util.nfc.js';
 import { escapeHTML } from './util.string.js';
+import { showAlert, showConfirm } from './util.dialog.js';
+import {
+	createAvatarSVG,
+	getAvatarMode,
+	setAvatarMode,
+	getAvatarGender,
+	setAvatarGender,
+	getAvatarPhotoIndex,
+	nextAvatarPhoto
+} from './util.avatar.js';
 // Default settings
 // 默认设置
 const DEFAULT_SETTINGS = {
@@ -29,7 +39,11 @@ const DEFAULT_SETTINGS = {
 	sound: false,
 	theme: 'theme1',
 	idleMinutes: 30,
-	avatarStyle: 'photo'
+	// Only your own avatar is affected. Illustration-first avoids a random
+	// name/photo gender mismatch being the first thing a buyer sees.
+	avatarMode: 'illustration',
+	avatarGender: 'female',
+	avatarPhotoIndex: 0
 	// 注意：我们不设置默认语言，让系统自动检测浏览器语言
 	// Note: We don't set a default language, let the system auto-detect browser language
 };
@@ -43,10 +57,15 @@ function loadSettings() {
 	} catch {
 		s = {}
 	}
-	return {
+	const loaded = {
 		...DEFAULT_SETTINGS,
 		...s
-	}
+	};
+	// Migrate the old global photo switch: illustration is now the default,
+	// and the setting only controls your own avatar.
+	if (!Object.prototype.hasOwnProperty.call(s, 'avatarMode')) loaded.avatarMode = 'illustration';
+	delete loaded.avatarStyle;
+	return loaded;
 }
 
 // Save settings to localStorage
@@ -58,7 +77,9 @@ function saveSettings(settings) {
 		theme,
 		language,
 		idleMinutes,
-		avatarStyle
+		avatarMode,
+		avatarGender,
+		avatarPhotoIndex
 	} = settings;
 	localStorage.setItem('settings', JSON.stringify({
 		notify,
@@ -66,7 +87,9 @@ function saveSettings(settings) {
 		theme,
 		language,
 		idleMinutes,
-		avatarStyle
+		avatarMode,
+		avatarGender,
+		avatarPhotoIndex
 	}))
 }
 
@@ -123,18 +146,23 @@ function setupSettingsPanel() {
 				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="e.g. Alex" autocomplete="off">
 				<button type="button" id="settings-display-name-save">${t('settings.display_name_save', 'Save')}</button>
 			</div>
-			<div class="settings-item" style="margin-top:14px">
+			<div class="settings-item avatar-self-item" style="margin-top:14px">
+				<span class="avatar avatar-self-preview" data-avatar-name="__self__" data-avatar-preview="self"></span>
 				<div class="settings-item-label">
-					<div>${t('settings.avatar_style', 'Avatar style')}</div>
-					<div class="settings-item-desc">${t('settings.avatar_style_desc', 'Photos are built in and stay private on this device.')}</div>
-				</div>
-				<div class="language-selector">
-					<select id="settings-avatar-style" class="language-select">
-						<option value="photo" ${settings.avatarStyle !== 'illustration' ? 'selected' : ''}>${t('settings.avatar_photo', 'Photos')}</option>
-						<option value="illustration" ${settings.avatarStyle === 'illustration' ? 'selected' : ''}>${t('settings.avatar_illustration', 'Illustrations')}</option>
-					</select>
+					<div>${t('settings.my_avatar', 'My avatar')}</div>
+					<div id="settings-avatar-note" class="settings-item-desc">${t('settings.my_avatar_desc', 'Only your own avatar changes here. Other people get an illustration generated from their nickname.')}</div>
 				</div>
 			</div>
+			<div class="avatar-choice-group" role="group" aria-label="${t('settings.my_avatar', 'My avatar')}">
+				<button type="button" class="avatar-choice" data-avatar-mode="illustration">${t('settings.avatar_illustration', 'Illustration')}</button>
+				<button type="button" class="avatar-choice" data-avatar-mode="photo">${t('settings.avatar_photo', 'Sample photo')}</button>
+			</div>
+			<div class="avatar-photo-tools" id="settings-avatar-photo-tools" hidden>
+				<button type="button" class="avatar-choice" data-avatar-gender="female">${t('settings.avatar_female', 'Female')}</button>
+				<button type="button" class="avatar-choice" data-avatar-gender="male">${t('settings.avatar_male', 'Male')}</button>
+				<button type="button" class="avatar-choice avatar-shuffle" id="settings-avatar-shuffle">${t('settings.avatar_shuffle', 'Shuffle')}</button>
+			</div>
+			<div class="settings-item-desc avatar-license-note">${t('settings.avatar_license_note', 'Sample photos are AI-generated and do not represent real users. Bundled locally; no external requests.')}</div>
 		</div>
 
 		<div class="settings-section">
@@ -251,10 +279,12 @@ function setupSettingsPanel() {
 		const closeBtn = $('#settings-close-room', settingsContent);
 		if (noShare) on(noShare, 'change', e => activeRoom.chat.sendOwnerOp('noshare', e.target.checked));
 		if (ttl) on(ttl, 'change', e => activeRoom.chat.sendOwnerOp('ttl', Number(e.target.value)));
-		if (closeBtn) on(closeBtn, 'click', () => {
-			if (confirm(t('settings.close_room_confirm', 'Close this room for everyone, including you?'))) {
-				activeRoom.chat.sendOwnerOp('close', true);
-			}
+		if (closeBtn) on(closeBtn, 'click', async () => {
+			const ok = await showConfirm(
+				t('settings.close_room_confirm', 'Close this room for everyone, including you?'),
+				{ danger: true }
+			);
+			if (ok) activeRoom.chat.sendOwnerOp('close', true);
 		});
 	}
 
@@ -282,17 +312,53 @@ function setupSettingsPanel() {
 		});
 	}
 
-	// Avatar style switch — re-render avatars in place without leaving the room
-	// 头像风格切换 —— 原地重渲染头像，不退出房间
-	const avatarStyleSelect = $('#settings-avatar-style', settingsContent);
-	if (avatarStyleSelect) {
-		on(avatarStyleSelect, 'change', e => {
-			settings.avatarStyle = e.target.value;
-			saveSettings(settings);
-			window.dispatchEvent(new CustomEvent('avatarStyleChange'));
+	// My-avatar controls: mode + gender + shuffle. Only your own avatar changes.
+	// 我的头像控制：风格 + 性别 + 换一张。只影响自己的头像。
+	const updateAvatarUI = () => {
+		const mode = getAvatarMode();
+		const gender = getAvatarGender();
+		$$('[data-avatar-mode]', settingsContent).forEach(btn => {
+			btn.classList.toggle('active', btn.dataset.avatarMode === mode);
 		});
-	}
+		$$('[data-avatar-gender]', settingsContent).forEach(btn => {
+			btn.classList.toggle('active', btn.dataset.avatarGender === gender);
+		});
+		const photoTools = $('#settings-avatar-photo-tools', settingsContent);
+		if (photoTools) photoTools.hidden = mode !== 'photo';
+		const preview = $('.avatar-self-preview', settingsContent);
+		if (preview) {
+			preview.innerHTML = createAvatarSVG('__self__').replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+		}
+	};
+	const syncAvatarSettings = () => {
+		settings.avatarMode = getAvatarMode();
+		settings.avatarGender = getAvatarGender();
+		settings.avatarPhotoIndex = getAvatarPhotoIndex();
+		saveSettings(settings);
+		updateAvatarUI();
+		window.dispatchEvent(new CustomEvent('avatarStyleChange'));
+	};
+	updateAvatarUI();
+
+	$$('[data-avatar-mode]', settingsContent).forEach(btn => {
+		on(btn, 'click', () => {
+			setAvatarMode(btn.dataset.avatarMode);
+			syncAvatarSettings();
+		});
+	});
+	$$('[data-avatar-gender]', settingsContent).forEach(btn => {
+		on(btn, 'click', () => {
+			setAvatarGender(btn.dataset.avatarGender);
+			syncAvatarSettings();
+		});
+	});
+	const shuffleBtn = $('#settings-avatar-shuffle', settingsContent);
+	if (shuffleBtn) on(shuffleBtn, 'click', () => {
+		nextAvatarPhoto();
+		syncAvatarSettings();
+	});
 	
+
 	// Language select event handler
 	// 语言选择事件处理
 	on(languageSelect, 'change', e => {
@@ -319,7 +385,7 @@ function setupSettingsPanel() {
 		const checked = e.target.checked;
 		if (checked) {
 			if (!('Notification' in window)) {
-				alert('Notifications are not supported by your browser.');
+				showAlert(t('settings.notify_unsupported', 'Notifications are not supported by this browser.'));
 				e.target.checked = false;
 				return
 			}
@@ -341,7 +407,7 @@ function setupSettingsPanel() {
 					e.target.checked = false;
 					saveSettings(settings);
 					applySettings(settings);
-					alert('Please allow notifications in your browser settings.')
+					showAlert(t('settings.notify_denied', 'Allow notifications in your browser settings to use this option.'))
 				}
 			})
 		} else {

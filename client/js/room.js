@@ -69,10 +69,11 @@ export function switchRoom(index) {
 // 设置侧边栏头像
 export function setSidebarAvatar(userName) {
 	if (!userName) return;
-	const svg = createAvatarSVG(userName);
+	const svg = createAvatarSVG(userName, true);
 	const el = $id('sidebar-user-avatar');
 	if (el) {
 		el.setAttribute('data-avatar-name', userName);
+		el.setAttribute('data-avatar-self', 'true');
 		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
 		el.innerHTML = cleanSvg
 	}
