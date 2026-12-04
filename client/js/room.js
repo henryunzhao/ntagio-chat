@@ -72,6 +72,7 @@ export function setSidebarAvatar(userName) {
 	const svg = createAvatarSVG(userName);
 	const el = $id('sidebar-user-avatar');
 	if (el) {
+		el.setAttribute('data-avatar-name', userName);
 		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
 		el.innerHTML = cleanSvg
 	}

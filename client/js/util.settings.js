@@ -28,7 +28,8 @@ const DEFAULT_SETTINGS = {
 	notify: false,
 	sound: false,
 	theme: 'theme1',
-	idleMinutes: 30
+	idleMinutes: 30,
+	avatarStyle: 'photo'
 	// 注意：我们不设置默认语言，让系统自动检测浏览器语言
 	// Note: We don't set a default language, let the system auto-detect browser language
 };
@@ -56,14 +57,16 @@ function saveSettings(settings) {
 		sound,
 		theme,
 		language,
-		idleMinutes
+		idleMinutes,
+		avatarStyle
 	} = settings;
 	localStorage.setItem('settings', JSON.stringify({
 		notify,
 		sound,
 		theme,
 		language,
-		idleMinutes
+		idleMinutes,
+		avatarStyle
 	}))
 }
 
@@ -119,6 +122,18 @@ function setupSettingsPanel() {
 			<div class="display-name-editor">
 				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="e.g. Alex" autocomplete="off">
 				<button type="button" id="settings-display-name-save">${t('settings.display_name_save', 'Save')}</button>
+			</div>
+			<div class="settings-item" style="margin-top:14px">
+				<div class="settings-item-label">
+					<div>${t('settings.avatar_style', 'Avatar style')}</div>
+					<div class="settings-item-desc">${t('settings.avatar_style_desc', 'Photos are built in and stay private on this device.')}</div>
+				</div>
+				<div class="language-selector">
+					<select id="settings-avatar-style" class="language-select">
+						<option value="photo" ${settings.avatarStyle !== 'illustration' ? 'selected' : ''}>${t('settings.avatar_photo', 'Photos')}</option>
+						<option value="illustration" ${settings.avatarStyle === 'illustration' ? 'selected' : ''}>${t('settings.avatar_illustration', 'Illustrations')}</option>
+					</select>
+				</div>
 			</div>
 		</div>
 
@@ -264,6 +279,17 @@ function setupSettingsPanel() {
 				e.preventDefault();
 				saveName();
 			}
+		});
+	}
+
+	// Avatar style switch — re-render avatars in place without leaving the room
+	// 头像风格切换 —— 原地重渲染头像，不退出房间
+	const avatarStyleSelect = $('#settings-avatar-style', settingsContent);
+	if (avatarStyleSelect) {
+		on(avatarStyleSelect, 'change', e => {
+			settings.avatarStyle = e.target.value;
+			saveSettings(settings);
+			window.dispatchEvent(new CustomEvent('avatarStyleChange'));
 		});
 	}
 	

@@ -106,7 +106,7 @@ jobs:
           grep -q 'prebuilt app' deploy.cmd
           grep -q 'login-modal open' dist/assets/*.js
           ! grep -q 'debug:!0' dist/assets/*.js
-          python3 -c "import re,sys;s=open('client/js/util.i18n.js',encoding='utf-8').read();ls=['en','zh','es','fr','de'];m={l:re.search(r'\n\s{1,2}'+l+r':\s*\{',s).start() for l in ls};o=sorted(m.items(),key=lambda x:x[1]);e=s.index('export function t');c={l:len(set(re.findall(r\"'([a-z_]+\.[a-z_0-9]+)'\s*:\s*'\",s[m[l]:o[i+1][1] if i+1<len(o) else e]))) for i,(l,_) in enumerate(o)};print('i18n keys',c);sys.exit(0 if len(set(c.values()))==1 else 1)"
+          python3 -c "import re,sys;s=open('client/js/util.i18n.js',encoding='utf-8').read();ls=['en','zh','es','fr','de'];m={l:re.search(r'\n\s{1,2}'+l+r':\s*\{',s).start() for l in ls};o=sorted(m.items(),key=lambda x:x[1]);e=s.index('export function t');info={l:(len(re.findall(r\"'([a-z_]+\.[a-z_0-9]+)'\s*:\",s[m[l]:o[i+1][1] if i+1<len(o) else e])),len(set(re.findall(r\"'([a-z_]+\.[a-z_0-9]+)'\s*:\",s[m[l]:o[i+1][1] if i+1<len(o) else e])))) for i,(l,_) in enumerate(o)};print('i18n (entries,unique)',info);sys.exit(0 if len(set(u for _,u in info.values()))==1 and all(n==u for n,u in info.values()) else 1)"
 
       - name: Repack
         run: |

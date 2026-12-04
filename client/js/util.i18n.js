@@ -196,6 +196,10 @@ const LANGUAGES = {
 			'nfc.open_room_first2': 'Open a room first, then come back here.',
 			'nfc.use_215': 'too long for NTAG213, use NTAG215',
 			'system.room_bad': 'This room link is not valid.',
+			'settings.avatar_style': 'Avatar style',
+			'settings.avatar_style_desc': 'Photos are built in and stored only on this device.',
+			'settings.avatar_photo': 'Photos',
+			'settings.avatar_illustration': 'Illustrations',
 		}
 	},
 	zh: {
@@ -394,6 +398,10 @@ const LANGUAGES = {
 			'help.tip_security_reminder_desc': '房间名和密码都需要完全一致才能进入同一个房间',
 			'help.tip_password_strategy': '密码策略',
 			'help.tip_password_strategy_desc': '建议使用包含字母、数字和符号的强密码',
+			'settings.avatar_style': '头像风格',
+			'settings.avatar_style_desc': '真人照片已内置，仅保存在本机，不联网。',
+			'settings.avatar_photo': '真人照片',
+			'settings.avatar_illustration': '插画',
 		}
 	},
 	es: {
@@ -586,6 +594,10 @@ const LANGUAGES = {
 			'nfc.open_room_first2': 'Abre una sala primero y vuelve aquí.',
 			'nfc.use_215': 'demasiado largo para NTAG213, usa NTAG215',
 			'system.room_bad': 'Este enlace de sala no es válido.',
+			'settings.avatar_style': 'Estilo de avatar',
+			'settings.avatar_style_desc': 'Las fotos están incluidas y solo se guardan en este dispositivo.',
+			'settings.avatar_photo': 'Fotos',
+			'settings.avatar_illustration': 'Ilustraciones',
 		}
 	},
 	fr: {
@@ -778,24 +790,10 @@ const LANGUAGES = {
 			'nfc.open_room_first2': 'Ouvrez d’abord un salon, puis revenez ici.',
 			'nfc.use_215': 'trop long pour NTAG213, utilisez NTAG215',
 			'system.room_bad': 'Ce lien de salon n’est pas valide.',
-			'action.action_failed': 'Action failed. Please try again.',
-			'action.copy_not_supported': 'Copy not supported in this environment',
-			'help.decentralized_desc': 'Self-hosted: the server only relays ciphertext and never decrypts your messages.',
-			'help.e2e_encryption_desc': 'Uses AES-256 + ECDH encryption algorithm, messages can only be decrypted by you and the recipient',
-			'help.no_history_desc': 'Messages exist only in the current session. The one exception: if you are alone in a room, a text note can be left for the next person to join — encrypted, kept up to 7 days, deleted once read.',
-			'help.usage_guide': 'User Guide',
-			'help.what_is_nodecrypt': '🔐 What is NTAGIO?',
-			'meta.description': 'NTAGIO by BIANTIE LA - a private end-to-end encrypted chat room that opens when you tap an NFC tag. No app, no subscription, self-hosted on your own free Cloudflare account.',
-			'meta.keywords': 'nfc tag chat, nfc bracelet, tap to chat, end-to-end encryption, BIANTIE LA, NTAGIO, Cloudflare Workers, self-hosted messenger, private room',
-			'meta.og_description': 'Tap an NFC tag, land in a private end-to-end encrypted chat room. No app, no subscription, self-hosted on your own free Cloudflare account.',
-			'notification.not_supported': 'Notifications are not supported by your browser.',
-			'system.file_send_failed': 'Failed to send files:',
-			'system.name_hint': 'You joined as a guest. Change your name in Settings → Display name.',
-			'system.private_file_failed': 'Cannot send private file to',
-			'system.private_message_failed': 'Cannot send private message to',
-			'system.room_denied': 'This node does not allow that room. Check the room name on your tag.',
-			'system.user_not_connected': 'User might not be fully connected.',
-			'ui.username': 'Username',
+			'settings.avatar_style': 'Style d’avatar',
+			'settings.avatar_style_desc': 'Les photos sont intégrées et restent uniquement sur cet appareil.',
+			'settings.avatar_photo': 'Photos',
+			'settings.avatar_illustration': 'Illustrations',
 		}
 	},
 	de: {
@@ -988,6 +986,10 @@ const LANGUAGES = {
 			'nfc.open_room_first2': 'Öffne zuerst einen Raum und komm dann zurück.',
 			'nfc.use_215': 'zu lang für NTAG213, NTAG215 verwenden',
 			'system.room_bad': 'Dieser Raumlink ist ungültig.',
+			'settings.avatar_style': 'Avatar-Stil',
+			'settings.avatar_style_desc': 'Fotos sind integriert und bleiben nur auf diesem Gerät.',
+			'settings.avatar_photo': 'Fotos',
+			'settings.avatar_illustration': 'Illustrationen',
 		}
 	}
 };

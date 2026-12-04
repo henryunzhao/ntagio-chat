@@ -1,10 +1,16 @@
 # Changelog
 
+## 3.1.04 (photorealistic avatars)
+- Added: 12 built-in photorealistic avatars (6 men, 6 women, diverse looks) replace the default cartoon avatars. They are bundled locally (~67 KB total WebP), require no network, and are fixed per nickname by hash so the same name always gets the same face.
+- Added: Settings → Your profile → Avatar style switch, with "Photos" (default) and "Illustrations" (original DiceBear). Switching re-renders every avatar in place without leaving the room.
+- Fixed (i18n regression from 3.1.03): removed 18 English strings that had shadowed the original French translations; the French text is restored. The key-count CI check now handles both single- and double-quoted values and rejects duplicates.
+- Added: 4 new avatar-style strings in all five languages (182 keys each, no duplicates).
+
 ## 3.1.03 (translation fixes)
 - Fixed (i18n): four strings that existed only in Chinese (`nfc.bytes_215`, `nfc.open_room_first2`, `nfc.use_215`, `system.room_bad`) are now present in all five languages.
 - Fixed (i18n): Spanish, French and German `file.files_selected` were missing the `{count}` / `{size}` placeholders, so the file count and total size never appeared. All languages now carry both placeholders.
-- Fixed (i18n): French was missing 18 keys (help text, meta tags, notifications, system errors); the interface showed English in those places. All five dictionaries now have the same 178 keys.
-- Added (CI): a check that every language dictionary has the same number of keys, to catch future translation drift.
+- Fixed (i18n regression): an earlier 3.1.03 build appended 18 English strings to the French dictionary, which shadowed the original French translations (values containing apostrophes are double-quoted, e.g. `"Nom d'utilisateur"`). Those duplicates are removed; the French text is restored. All five dictionaries now have 178 unique keys.
+- Fixed (CI): the key-count check now matches both single- and double-quoted values and rejects duplicate keys, instead of only counting single-quoted values (which falsely reported French as missing 18 keys and then let the duplicates through).
 
 ## 3.1.02 (merged refinements)
 - Changed: `deploy.cmd` now uses the prebuilt `dist/` when present (no local rebuild on the buyer's machine) and ends with a clear "create your first room NOW" reminder, since the first room creator owns the node.
