@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.1.02 (merged refinements)
+- Changed: `deploy.cmd` now uses the prebuilt `dist/` when present (no local rebuild on the buyer's machine) and ends with a clear "create your first room NOW" reminder, since the first room creator owns the node.
+- Fixed (mobile): the last chat bubbles were hidden behind the fixed message bar; bottom padding on `.chat-area` now clears it (96px).
+- Fixed (mobile): the settings drawer was only 60% wide and squeezed the new owner controls; it is now 86% wide, capped at 360px.
+- Fixed (docs): MANUAL-EN no longer tells owners to bookmark `&owner=1` / `&name=Owner` (removed in 3.1) and now recommends 8-character passwords for offline notes.
+- Changed (CI): the portable-bundle workflow also triggers on `dist/**` and `deploy.cmd`, copies and verifies `deploy.cmd` from the repo, and checks the owner-secret and prebuilt-dist markers before packing.
+- Kept from 3.1.1: full English/Spanish/French/German dictionaries, pinned `v3.1` download link and release tag, `package-lock.json` at 3.1.0, zero third-party CDN requests.
+
+## 3.1.1 (packaging fixes)
+- Fixed (privacy): the setup page no longer loads Google Fonts either — it now uses the system font stack, so no page in the kit contacts a third-party CDN.
+- Fixed (i18n): all 55 new v3.1 strings (NFC tap link, owner link, privacy, idle exit, room controls, offline messages, join errors) are now translated into English, Spanish, French and German; previously they existed only in Chinese and fell back to English everywhere else.
+- Fixed: the Windows downloader link is pinned to the `v3.1` release tag instead of `releases/latest`, so a later unrelated release cannot break the download. The portable-bundle workflow now targets `v3.1` too.
+- Fixed: removed the stale `build-check/` directory (it held an old v3.0 build) from the shipped source tree.
+- Changed: the portable deployer README now states that the first person to create a room owns the node — do it immediately after deploying — and warns that the Owner link must be kept private.
+- Rebuilt: `dist/` and `ntagio-portable-win.zip` regenerated from this source; app files verified byte-identical across both packages.
+
+## 3.1.0
+- Changed (core rule): **a node is closed by default.** Only the node owner can create rooms. The first person to create a room on a fresh node becomes its owner automatically (no extra step). After that, a stranger who knows the web address can open the page but cannot create a room or enter one that does not exist; they get "This tag is not set up on this node". Guests tapping the owner's tag still go straight in. `ALLOWED_ROOMS` is no longer needed for this (it stays as an optional extra).
+- Added: `RESET_OWNER` (optional variable). Change its value in the Cloudflare dashboard to take the node back if the owner link is lost; existing tags keep working.
+- Fixed: after a refused join the Enter button stayed disabled, so the person could not retry.
+- Fixed: the room creator could not see "NFC Tap Link" / Copy. Owner status used to depend on typing the name "Owner". It is now decided by the server from a secret kept on the creator's phone, so anyone who creates a room from the login form is its owner.
+- Added: owner link (Settings -> NFC Tap Link). One owner secret per node; opening the link on another phone restores owner controls and lets that phone create rooms. `owner=1` / `name=Owner` no longer grant anything.
+- Added: room controls for the owner: block members from sharing, room lifetime (1 / 7 / 30 days after the last person leaves), and Close room. Closed or expired links show a clear message; the owner walking back in reopens the room.
+- Added: auto sign-out after 15 / 30 / 60 minutes without activity (default 30; Settings -> Privacy).
+- Added: notes for later. Alone in a room, a text note is encrypted in the browser (AES-GCM, key from room name + password), held up to 7 days (20 notes, 1000 characters) and deleted as soon as the next person receives it. Needs a password of 8+ characters.
+- Changed: the same room name with a different password is now a separate room on the server (it used to share a member list). A stranger cannot claim a room name you have not created yet.
+- Changed: per-address (20) and node-wide (300) connection caps and a 100-room cap, so a stranger cannot use up the free Cloudflare quota.
+- Fixed: the "Room ready — open Settings -> NFC Tap Link" hint was shown to visitors who have no such setting. Only the owner sees it.
+- Fixed (privacy): no more requests to Google Fonts or jsDelivr. The font is the system font and the emoji data ships with the app.
+- Fixed: NFC banners and the settings block use the translation table (Chinese added; es/fr/de fall back to English for the new strings).
+- Fixed: composing while alone used to look sent but went nowhere; photos/files while alone now say so.
+
 ## 3.0.0
 - Fixed: tap alerts now fire when any member joins a room, not only when the room was empty. A per-room 10-minute cooldown prevents duplicate notices from client refreshes or the owner's own return.
 - Docs: the manual now explains tap alerts, Bark / forwarder setup, and how the owner can rejoin as `Owner` from a saved bookmark; README and troubleshooting updated.

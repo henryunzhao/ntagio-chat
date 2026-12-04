@@ -239,7 +239,10 @@ export function updateChatInputStyle() {
 	} else {
 		removeClass(chatInputArea, 'private-mode');
 		removeClass(inputMessageInput, 'private-mode');
-		placeholder.textContent = t('ui.message', 'Message')
+		// Alone in the room: the message is left for the next person to join
+		placeholder.textContent = (rd && rd.alone && rd.mailAllowed)
+			? t('ui.message_later', 'Nobody here — leave a message for later')
+			: t('ui.message', 'Message')
 	}
 	const html = inputMessageInput.innerHTML.replace(/<br\s*\/?>(\s*)?/gi, '').replace(/&nbsp;/g, '').replace(/\u200B/g, '').trim();
 	placeholder.style.opacity = (html === '') ? '1' : '0'

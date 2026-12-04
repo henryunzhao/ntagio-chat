@@ -36,11 +36,15 @@ if exist "node_modules\.package-lock.json" (
 )
 echo.
 
-echo [3/4] Building the web app
-call npm run build
-if errorlevel 1 goto fail_build
-if not exist "dist\index.html" goto fail_build
-echo       dist\index.html created
+echo [3/4] Preparing the web app
+if exist "dist\index.html" (
+  echo       using the prebuilt app - skipping build
+) else (
+  call npm run build
+  if errorlevel 1 goto fail_build
+  if not exist "dist\index.html" goto fail_build
+  echo       dist\index.html created
+)
 echo.
 
 echo [4/4] Publishing to Cloudflare
@@ -92,9 +96,11 @@ echo.
 echo   !LIVE_URL!
 echo ============================================================
 echo.
-echo   Next step: open that link in a browser, create a room and
-echo   a password, then open Settings - the app shows the exact
-echo   NFC link to write onto your tag.
+echo   IMPORTANT - do this NOW: open that link and create your first
+echo   room. The first person to create a room becomes the owner of
+echo   this node, and from then on strangers cannot create rooms.
+echo   Then open Settings - the app shows the exact NFC link to
+echo   write onto your tag, and your private Owner link to save.
 echo.
 echo   Tag link shape:
 echo   !LIVE_URL!/#room=YOURROOM^&pwd=YOURPASSWORD

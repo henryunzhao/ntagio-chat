@@ -11,6 +11,20 @@ import { generateClientId, encryptMessage, decryptMessage, logEvent, isString, i
 // the owner stepping back in must not produce a flood of notifications.
 const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 
+// Abuse limits. A node is single-tenant and small, so these are generous for
+// real use but stop a stranger from burning the free Cloudflare quota.
+const MAX_CONN_PER_IP = 20;      // simultaneous sockets from one address
+const MAX_CONN_TOTAL = 300;      // simultaneous sockets on the node
+const MAX_CHANNELS = 100;        // simultaneously active rooms
+
+// Offline messages ("mailbox"): ciphertext only, deleted once read.
+const MAILBOX_MAX = 20;                         // messages waiting per room
+const MAILBOX_MAX_CHARS = 6000;                 // size of one encrypted blob
+const MAILBOX_TTL_MS = 7 * 24 * 3600 * 1000;    // unread messages expire
+
+// Owner-selectable room lifetime after the last person leaves (hours; 0 = never)
+const TTL_CHOICES = [0, 24, 168, 720];
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -31,7 +45,11 @@ export default {
     if (upgradeHeader && upgradeHeader === 'websocket') {
       const id = env.CHAT_ROOM.idFromName('chat-room');
       const stub = env.CHAT_ROOM.get(id);
-      return stub.fetch(request);
+      // Hand the real client address to the room for per-IP connection caps.
+      // Any value the browser sent for this header is overwritten.
+      const headers = new Headers(request.headers);
+      headers.set('x-ntagio-ip', request.headers.get('CF-Connecting-IP') || 'unknown');
+      return stub.fetch(new Request(request, { headers }));
     }
 
     // 处理API请求
@@ -71,6 +89,7 @@ export class ChatRoom {  constructor(state, env) {
     // a client reconnects or the owner enters right after reading the notice.
     // Memory-only: a restart merely allows one extra notice, which is harmless.
     this.lastNotifyAt = {};
+    this.ipCounts = {};
     
     this.config = {
       seenTimeout: 60000,
@@ -174,18 +193,24 @@ export class ChatRoom {  constructor(state, env) {
       return new Response('Server key not ready', { status: 503 });
     }
 
+    // Connection caps (per address and node-wide)
+    const ip = String(request.headers.get('x-ntagio-ip') || 'unknown');
+    if ((this.ipCounts[ip] || 0) >= MAX_CONN_PER_IP || Object.keys(this.clients).length >= MAX_CONN_TOTAL) {
+      return new Response('Too many connections', { status: 429 });
+    }
+
     const webSocketPair = new WebSocketPair();
     const [client, server] = Object.values(webSocketPair);
 
     // Accept the WebSocket connection
-    this.handleSession(server);
+    this.handleSession(server, ip);
 
     return new Response(null, {
       status: 101,
       webSocket: client,
     });
   }  // WebSocket connection event handler
-  async handleSession(connection) {    connection.accept();
+  async handleSession(connection, ip = 'unknown') {    connection.accept();
 
     // 清理旧连接
     await this.cleanupOldConnections();
@@ -201,10 +226,14 @@ export class ChatRoom {  constructor(state, env) {
     this.clients[clientId] = {
       connection: connection,
       seen: getTime(),
+      ip: ip,
+      isOwner: false,
+      deviceId: '',
       key: null,
       shared: null,
       channel: null
     };
+    this.ipCounts[ip] = (this.ipCounts[ip] || 0) + 1;
 
     // Send RSA public key
     try {
@@ -303,32 +332,42 @@ export class ChatRoom {  constructor(state, env) {
       const entry = this.clients[clientId];
       if (!entry) return;                  // already cleaned up / duplicate close
       const channel = entry.channel;
-      delete this.clients[clientId];       // remove first so no re-entry is possible
-
-      if (!channel || !this.channels[channel]) return;
-      const members = this.channels[channel];
-      const idx = members.indexOf(clientId);
-      if (idx >= 0) members.splice(idx, 1);
-
-      if (members.length === 0) {
-        delete this.channels[channel];
-        return;
-      }
-
-      try {
-        for (const member of members) {
-          const client = this.clients[member];
-          if (this.isClientInChannel(client, channel)) {
-            this.sendMessage(client.connection, encryptMessage({
-              a: 'l',
-              p: members.filter((value) => value !== member)
-            }, client.shared));
-          }
-        }
-      } catch (error) {
-        logEvent('close-list', [clientId, error], 'error');
-      }
+      this.dropClient(clientId);           // remove first so no re-entry is possible
+      this.afterLeave(channel, clientId);
     });
+  }
+
+  // Remove a client and release its per-address slot exactly once.
+  dropClient(clientId) {
+    const entry = this.clients[clientId];
+    if (!entry) return null;
+    delete this.clients[clientId];
+    if (entry.ip) {
+      this.ipCounts[entry.ip] = Math.max(0, (this.ipCounts[entry.ip] || 1) - 1);
+      if (!this.ipCounts[entry.ip]) delete this.ipCounts[entry.ip];
+    }
+    return entry;
+  }
+
+  // Update the room after a member left: drop the id, tell the others, and
+  // start the "empty since" clock used by the owner's room-lifetime setting.
+  afterLeave(channel, clientId) {
+    if (!channel || !this.channels[channel]) return;
+    const members = this.channels[channel];
+    const idx = members.indexOf(clientId);
+    if (idx >= 0) members.splice(idx, 1);
+
+    if (members.length === 0) {
+      delete this.channels[channel];
+      this.touchEmpty(channel);
+      return;
+    }
+
+    try {
+      this.broadcastMemberList(channel);
+    } catch (error) {
+      logEvent('close-list', [clientId, error], 'error');
+    }
   }
   // Process encrypted messages
   processEncryptedMessage(clientId, message) {
@@ -346,11 +385,17 @@ export class ChatRoom {  constructor(state, env) {
       const action = decrypted.a;
 
       if (action === 'j') {
-        this.handleJoinChannel(clientId, decrypted);
+        this.handleJoinChannel(clientId, decrypted).catch((e) => logEvent('join', e, 'error'));
       } else if (action === 'c') {
         this.handleClientMessage(clientId, decrypted);
       } else if (action === 'w') {
         this.handleChannelMessage(clientId, decrypted);
+      } else if (action === 'o') {
+        this.handleOwnerOp(clientId, decrypted).catch((e) => logEvent('owner-op', e, 'error'));
+      } else if (action === 'p') {
+        this.handleMailboxPut(clientId, decrypted).catch((e) => logEvent('mailbox-put', e, 'error'));
+      } else if (action === 'k') {
+        this.handleMailboxAck(clientId, decrypted).catch((e) => logEvent('mailbox-ack', e, 'error'));
       }
 
     } catch (error) {
@@ -360,31 +405,85 @@ export class ChatRoom {  constructor(state, env) {
     }
   }
   // Handle channel join requests
-  handleJoinChannel(clientId, decrypted) {
+  async handleJoinChannel(clientId, decrypted) {
     const client = this.clients[clientId];
-    if (!client || !isString(decrypted.p) || client.channel) {
+    if (!client || !isString(decrypted.p) || client.channel || client.joining) {
       return;
     }
+    client.joining = true;
 
-    const channel = decrypted.p;
+    // The room is the SHA-256 of its name (checked against the whitelist) plus
+    // a password-derived id. Same name with another password is a separate
+    // room, so strangers cannot squat on a name or see each other's members.
+    const roomHash = decrypted.p;
+    const rid = isString(decrypted.r) ? decrypted.r : '';
+    const channel = rid ? roomHash + '.' + rid : roomHash;
+
+    // Both parts are hex. Anything else is rejected so it can never be used
+    // to build odd storage keys.
+    if (!/^[0-9a-f]{64}$/.test(roomHash) || (rid && !/^[0-9a-f]{64}$/.test(rid))) {
+      this.denyJoin(clientId, 4400, 'bad_room');
+      return;
+    }
 
     // Room whitelist (opt-in). Once ALLOWED_ROOMS is configured, every other
     // room is refused and the socket is dropped — this is the cut-off valve for
     // a self-hosted node that strangers might scan.
     // 房间白名单（可选）：配置后其他房间一律拒绝并断开连接。
-    if (this.allowedRoomHashes && !this.allowedRoomHashes.has(channel)) {
-      logEvent('message-join-denied', String(channel).slice(0, 8), 'info');
+    if (this.allowedRoomHashes && !this.allowedRoomHashes.has(roomHash)) {
+      logEvent('message-join-denied', String(roomHash).slice(0, 8), 'info');
       // 4403 = room not allowed. The client reads this code, tells the user,
       // and stops reconnecting (it used to retry every 3 seconds forever).
-      this.closeConnection(client.connection, 4403, 'room_not_allowed');
-      delete this.clients[clientId];
+      this.denyJoin(clientId, 4403, 'room_not_allowed');
       return;
     }
 
     try {
+      const meta = await this.loadMeta(channel);
+      if (!this.clients[clientId]) return;          // left while we were reading
+
+      // Owner proof: the creator's browser keeps a random secret and sends it
+      // on every join. The first secret seen for a room becomes its owner.
+      const secret = isString(decrypted.s) && decrypted.s.length >= 16 && decrypted.s.length <= 64 ? decrypted.s : null;
+      const secretHash = secret ? sha256Hex(secret) : null;
+
+      // CLOSED BY DEFAULT: only the node owner can create a room. The first
+      // person to present an owner secret on a fresh node becomes its owner;
+      // after that, a stranger who knows the web address can open the page but
+      // cannot create or enter any room that does not already exist.
+      const { isOwner, claimed } = await this.resolveOwner(secretHash);
+      if (!this.clients[clientId]) return;
+
+      if (!isOwner) {
+        // 4404 = no such room on this node (rooms are created by the owner only)
+        if (!meta.exists) { this.denyJoin(clientId, 4404, 'room_unknown'); return; }
+        // 4410 = the owner closed this room. 4411 = the room outlived its lifetime.
+        if (meta.closed) { this.denyJoin(clientId, 4410, 'room_closed'); return; }
+        if (meta.ttlHours > 0 && meta.emptySince && Date.now() - meta.emptySince > meta.ttlHours * 3600 * 1000) {
+          this.clearMailbox(channel);
+          this.denyJoin(clientId, 4411, 'room_expired');
+          return;
+        }
+      } else {
+        meta.exists = true;                          // the owner creates the room by entering it
+        meta.closed = false;                         // ...and walking back in reopens a closed one
+      }
+
+      if (!this.channels[channel] && Object.keys(this.channels).length >= MAX_CHANNELS) {
+        this.denyJoin(clientId, 4429, 'too_many_rooms');
+        return;
+      }
+
+      meta.emptySince = null;
+      await this.saveMeta(channel, meta);
+      if (!this.clients[clientId]) return;
+
       const wasEmpty = !this.channels[channel] || this.channels[channel].length === 0;
 
       client.channel = channel;
+      client.isOwner = isOwner;
+      client.justClaimed = claimed;
+      client.deviceId = isString(decrypted.d) ? decrypted.d.slice(0, 32) : '';
 
       if (wasEmpty) {
         this.channels[channel] = [clientId];
@@ -398,8 +497,185 @@ export class ChatRoom {  constructor(state, env) {
       // per room so refreshes and the owner's own return stay quiet.
       this.notifyRoomEntry(channel);
 
+      await this.deliverMailbox(clientId);
+
     } catch (error) {
       logEvent('message-join', [clientId, error], 'error');
+    }
+  }
+
+  // Who owns this node? One owner secret per node, claimed by the first
+  // visitor who presents one. The secret itself is never stored — only its hash.
+  async loadNode() {
+    const reset = String((this.env && this.env.RESET_OWNER) || '');
+    let node = await this.state.storage.get('node');
+    if (!node || node.resetToken !== reset) {
+      // Fresh node, or the operator changed RESET_OWNER in the dashboard to take the node back.
+      node = { ownerHash: null, resetToken: reset };
+      await this.state.storage.put('node', node);
+    }
+    return node;
+  }
+
+  resolveOwner(secretHash) {
+    // Serialized so two simultaneous first visitors cannot both claim the node.
+    this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
+      const node = await this.loadNode();
+      if (!secretHash) return { isOwner: false, claimed: false };
+      if (!node.ownerHash) {
+        node.ownerHash = secretHash;
+        await this.state.storage.put('node', node);
+        return { isOwner: true, claimed: true };
+      }
+      return { isOwner: node.ownerHash === secretHash, claimed: false };
+    });
+    return this.nodeLock;
+  }
+
+  denyJoin(clientId, code, reason) {
+    const client = this.clients[clientId];
+    if (!client) return;
+    this.closeConnection(client.connection, code, reason);
+    this.dropClient(clientId);
+  }
+
+  // ---- Room settings kept in Durable Object storage -------------------------
+  async loadMeta(channel) {
+    const stored = await this.state.storage.get('meta:' + channel);
+    return Object.assign({
+      exists: false, closed: false, noShare: false, ttlHours: 0,
+      emptySince: null, createdAt: Date.now()
+    }, stored || {});
+  }
+
+  async saveMeta(channel, meta) {
+    await this.state.storage.put('meta:' + channel, meta);
+  }
+
+  // Start the room-lifetime clock when the last person leaves.
+  touchEmpty(channel) {
+    this.loadMeta(channel).then((meta) => {
+      if (!meta.exists) return;                       // not a real room
+      meta.emptySince = Date.now();
+      return this.saveMeta(channel, meta);
+    }).catch((e) => logEvent('touch-empty', e, 'error'));
+  }
+
+  // ---- Owner actions: close the room, block sharing, set its lifetime -------
+  async handleOwnerOp(clientId, d) {
+    const client = this.clients[clientId];
+    if (!client || !client.channel || !isString(d.k)) return;
+    const channel = client.channel;
+    const meta = await this.loadMeta(channel);
+    const node = await this.loadNode();
+    // The secret is checked on every action, not just remembered from the join.
+    if (!node.ownerHash || !isString(d.s) || sha256Hex(d.s) !== node.ownerHash) return;
+
+    if (d.k === 'noshare') {
+      meta.noShare = !!d.v;
+      await this.saveMeta(channel, meta);
+      this.broadcastMemberList(channel);
+    } else if (d.k === 'ttl') {
+      const v = Number(d.v);
+      if (!TTL_CHOICES.includes(v)) return;
+      meta.ttlHours = v;
+      await this.saveMeta(channel, meta);
+      this.broadcastMemberList(channel);
+    } else if (d.k === 'close') {
+      meta.closed = true;
+      await this.saveMeta(channel, meta);
+      this.clearMailbox(channel);
+      const members = (this.channels[channel] || []).slice();
+      delete this.channels[channel];
+      for (const id of members) {
+        const c = this.clients[id];
+        if (c) {
+          this.closeConnection(c.connection, 4410, 'room_closed');
+          this.dropClient(id);
+        }
+      }
+    }
+  }
+
+  // ---- Offline messages ----------------------------------------------------
+  // The server stores only an opaque encrypted blob. It is handed to the next
+  // person who joins and deleted as soon as that person confirms receipt.
+  async handleMailboxPut(clientId, d) {
+    const client = this.clients[clientId];
+    if (!client || !client.channel) return;
+    const channel = client.channel;
+    const reply = (ok, e, i) => this.sendMessage(client.connection, encryptMessage({ a: 'q', ok, e: e || null, i: i || null, r: d.i || null }, client.shared));
+
+    if (!isString(d.m) || d.m.length > MAILBOX_MAX_CHARS) return reply(false, 'size');
+    const others = (this.channels[channel] || []).filter((id) => id !== clientId && this.isClientInChannel(this.clients[id], channel));
+    if (others.length) return reply(false, 'online');     // someone is here: send live instead
+
+    const now = Date.now();
+    const list = await this.state.storage.list({ prefix: 'mb:' + channel + ':' });
+    const stale = [];
+    let count = 0;
+    for (const [key, v] of list) {
+      if (!v || now - v.ts > MAILBOX_TTL_MS) stale.push(key); else count++;
+    }
+    if (stale.length) await this.state.storage.delete(stale);
+    if (count >= MAILBOX_MAX) return reply(false, 'full');
+
+    const id = String(now).padStart(14, '0') + '-' + generateClientId().slice(0, 8);
+    await this.state.storage.put('mb:' + channel + ':' + id, { id, d: client.deviceId || '', m: d.m, ts: now });
+    reply(true, null, id);
+    this.notifyMailbox(channel);
+  }
+
+  async deliverMailbox(clientId) {
+    const client = this.clients[clientId];
+    if (!client || !client.channel) return;
+    const now = Date.now();
+    const list = await this.state.storage.list({ prefix: 'mb:' + client.channel + ':' });
+    const items = [];
+    const stale = [];
+    for (const [key, v] of list) {
+      if (!v || now - v.ts > MAILBOX_TTL_MS) { stale.push(key); continue; }
+      // Never hand a device its own message back (it may rejoin before the reader).
+      if (v.d && v.d === client.deviceId) continue;
+      items.push({ i: v.id, m: v.m, t: v.ts });
+    }
+    if (stale.length) await this.state.storage.delete(stale);
+    if (items.length && this.clients[clientId]) {
+      this.sendMessage(client.connection, encryptMessage({ a: 'b', p: items }, client.shared));
+    }
+  }
+
+  async handleMailboxAck(clientId, d) {
+    const client = this.clients[clientId];
+    if (!client || !client.channel || !Array.isArray(d.p)) return;
+    const keys = d.p.slice(0, 50)
+      .filter((id) => isString(id) && /^[0-9]{14}-[0-9a-f]{8}$/.test(id))
+      .map((id) => 'mb:' + client.channel + ':' + id);
+    if (keys.length) await this.state.storage.delete(keys);
+  }
+
+  clearMailbox(channel) {
+    this.state.storage.list({ prefix: 'mb:' + channel + ':' })
+      .then((list) => list.size ? this.state.storage.delete([...list.keys()]) : null)
+      .catch((e) => logEvent('clear-mailbox', e, 'error'));
+  }
+
+  notifyMailbox(channel) {
+    const hookUrl = this.env && this.env.NOTIFY_WEBHOOK_URL;
+    if (!hookUrl) return;
+    const key = 'm:' + channel;
+    const now = Date.now();
+    if (now - (this.lastNotifyAt[key] || 0) < NOTIFY_COOLDOWN_MS) return;
+    this.lastNotifyAt[key] = now;
+    try {
+      const task = fetch(hookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: `Someone left a message in room #${String(channel).slice(0, 8)}` })
+      }).catch(() => null);
+      if (this.state && typeof this.state.waitUntil === 'function') this.state.waitUntil(task);
+    } catch (error) {
+      logEvent('notify-mailbox', error, 'error');
     }
   }
 
@@ -496,28 +772,31 @@ export class ChatRoom {  constructor(state, env) {
   broadcastMemberList(channel) {
     try {
       const members = this.channels[channel];
+      if (!members) return;
 
-      for (const member of members) {
-        const client = this.clients[member];
+      this.loadMeta(channel).then((meta) => {
+        const live = this.channels[channel];
+        if (!live) return;
+        for (const member of live) {
+          const client = this.clients[member];
 
-        if (this.isClientInChannel(client, channel)) {
-          const messageObj = {
-            a: 'l',
-            p: members.filter((value) => {
-              return (value !== member ? true : false);
-            }),
-            // Tell each client its own id so the UI can mark "me" correctly
-            // and exclude self from private-chat targets. The list itself
-            // deliberately excludes self.
-            s: member
-          };
-
-          const encrypted = encryptMessage(messageObj, client.shared);
-          this.sendMessage(client.connection, encrypted);
-
-          messageObj.p = null;
+          if (this.isClientInChannel(client, channel)) {
+            const messageObj = {
+              a: 'l',
+              p: live.filter((value) => value !== member),
+              // Tell each client its own id so the UI can mark "me" correctly
+              // and exclude self from private-chat targets. The list itself
+              // deliberately excludes self.
+              s: member,
+              ow: !!client.isOwner,       // are you the node owner?
+              nc: !!client.justClaimed,   // did you just claim this node?
+              ns: !!meta.noShare,         // sharing blocked by the owner
+              ttl: meta.ttlHours || 0     // room lifetime after everyone leaves (hours)
+            };
+            this.sendMessage(client.connection, encryptMessage(messageObj, client.shared));
+          }
         }
-      }
+      }).catch((error) => logEvent('broadcast-member-list', error, 'error'));
     } catch (error) {
       logEvent('broadcast-member-list', error, 'error');
     }
@@ -577,7 +856,8 @@ export class ChatRoom {  constructor(state, env) {
           if (members.length === 0) delete this.channels[entry.channel];
         }
         if (entry) entry.connection.close();
-        delete this.clients[clientId];
+        this.dropClient(clientId);
+        if (entry && entry.channel && this.channels[entry.channel] === undefined) this.touchEmpty(entry.channel);
       } catch (error) {
         logEvent('connection-seen', error, 'error');
       }

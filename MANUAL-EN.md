@@ -26,8 +26,9 @@ You do **not** need: a domain name, a web host, a subscription, an Apple
 Developer account, or an app from any store.
 
 Messages are live only: both people must keep the room open at the same time to
-exchange messages. Nothing is stored offline, and closing the page loses the
-conversation.
+exchange messages. Live messages are never stored, and closing the page loses
+the conversation. The one exception is a note left while you are alone (see
+"Owner controls and notes for later").
 
 ---
 
@@ -109,7 +110,7 @@ Open the URL from step 2 in a browser. Fill in the login form:
 
 - **Your name** — what the other person will see, up to 15 characters
 - **Room name** — the room identifier, up to 15 characters
-- **Password** — up to 15 characters, **at least 6 recommended**
+- **Password** — up to 15 characters, **at least 8 recommended** (8 or more is also what notes for later need; the Random button picks a strong one)
 
 Click to join. You are now inside an empty room, waiting for someone.
 
@@ -232,19 +233,21 @@ for example a customer at the front desk while you are briefly away:
 - Because the room name and password live after `#` in the link and are never
   sent to the server, the alert cannot contain a ready-made join link.
 
-**To rejoin quickly as the owner**, save your own bookmark from the same tap
-link but change the display name to `Owner`:
+**To rejoin quickly as the owner**, open **Settings -> NFC Tap Link -> Owner
+link -> Copy** and save that link in your phone's bookmarks or notes. It looks
+like this:
 
 ```
-https://your-node.workers.dev/#room=yourroom&pwd=yourpass&name=Owner
+https://your-node.workers.dev/#room=yourroom&pwd=yourpass&name=Henry&owner=...
 ```
 
-You can also append `&owner=1` instead; both forms mark the session as the
-owner. Only the owner sees the **NFC Tap Link** section in Settings — visitors
-get Profile, Notifications, Language and Theme, but no tag-writing tools.
+The `owner=` part is your private proof of ownership. Adding `&name=Owner` or
+`&owner=1` by hand does **not** make anyone an owner. Only the owner sees the
+**NFC Tap Link** and **Room controls** sections in Settings; visitors get
+Profile, Notifications, Privacy, Language and Theme.
 
-Keep it in your phone's bookmarks or notes. When the alert arrives, open that
-bookmark and you enter the same room as the owner instead of as a guest.
+When the alert arrives, open that bookmark and you enter the same room as the
+owner instead of as a guest.
 
 **Changing a display name**: a tag link can omit `name`, in which case each
 visitor joins as a randomly generated `Guest_XXXX`. After entering the room,
@@ -300,3 +303,47 @@ the packaging around it. The upstream license and attribution are kept in
 
 Nothing here is a promise of anonymity. It is a small, honest, self-hosted
 private channel that costs nothing to run and needs no app to use.
+
+
+## Owner controls and notes for later
+
+**Strangers cannot create rooms.** A fresh node belongs to the first person who
+creates a room on it, so open your new site and create your room right after
+deploying. From then on only your phone (or your owner link) can create rooms.
+Someone who finds the web address can open the page, but gets "This tag is not
+set up on this node". Guests who tap your tag go straight in.
+
+**Who is the owner?** The server checks a secret kept on your phone, so a name
+like "Owner" gives nothing. Open
+**Settings -> NFC Tap Link -> Owner link** and copy it to restore owner powers
+on another phone. Keep that link private. Opening your own tag on the same
+phone also keeps you the owner.
+
+**Room controls (Settings, owner only)**
+
+| Control | What it does |
+|---|---|
+| Block members from sharing | Hides the Share button for everyone else. Anyone who already has the link can still use it. |
+| Room lifetime | After everyone has left, the link stops working after 1, 7 or 30 days (default: never). You can always get back in. |
+| Close room | Disconnects everyone now. The link stays closed until you open the room again. |
+
+A link cannot be taken back from someone who has already seen the password. To
+cut someone off for good, close the room and write a new room name and password
+to your tag.
+
+**Auto sign-out.** Everyone can pick 15, 30 or 60 minutes (default 30) in
+Settings -> Privacy. After that long with no activity the app leaves every room
+and clears the chat from memory.
+
+**Notes for later.** If you are alone in a room, a text message you send is
+encrypted in your browser and held by your Worker for up to 7 days (20 notes,
+1000 characters each). The next person to join receives it and the server
+deletes it straight away. It needs a room password of at least 8 characters.
+Photos and files are live only. The server can see that a note exists and how
+big it is, not what it says.
+
+**Lost your owner link?** In the Cloudflare dashboard open your Worker ->
+Settings -> Variables and add `RESET_OWNER` with any new value (change it again
+to reset again). Tags you already wrote keep working. Then create a room on the
+site and you are the owner again. Do this soon, because until you do, whoever
+creates a room first becomes the owner.

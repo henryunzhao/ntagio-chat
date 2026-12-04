@@ -36,6 +36,8 @@ class NodeCrypt {
 			onClientList: callbacks.onClientList || null,
 			onClientMessage: callbacks.onClientMessage || null,
 			onRoomDenied: callbacks.onRoomDenied || null,
+			onMailbox: callbacks.onMailbox || null,
+			onMailboxReply: callbacks.onMailboxReply || null,
 		};
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
 		try {
@@ -76,13 +78,16 @@ class NodeCrypt {
 
 	// Set user credentials (username, channel, password)
 	// 设置用户凭证（用户名、频道、密码）
-	setCredentials(username, channel, password) {
+	setCredentials(username, channel, password, extra = {}) {
 		this.logEvent('setCredentials');
 		try {
 			this.credentials = {
 				username: username,
 				channel: sha256(channel),
-				password: sha256(password)
+				password: sha256(password),
+				rid: extra.rid || '',
+				ownerSecret: extra.ownerSecret || '',
+				deviceId: extra.deviceId || ''
 			}
 		} catch (error) {
 			this.logEvent('setCredentials', error, 'error');
@@ -162,6 +167,8 @@ class NodeCrypt {
 		this.callbacks.onClientList = null;
 		this.callbacks.onClientMessage = null;
 		this.callbacks.onRoomDenied = null;
+		this.callbacks.onMailbox = null;
+		this.callbacks.onMailboxReply = null;
 		this.clientEc = null;
 		this.serverKeys = null;
 		this.serverShared = null;
@@ -243,10 +250,14 @@ class NodeCrypt {
 							namedCurve: 'P-384'
 						}, true, [])
 					}, this.serverKeys.privateKey, 384)).slice(8, 40);
-					this.sendMessage(this.encryptServerMessage({
+					const joinPacket = {
 						a: 'j',
 						p: this.credentials.channel
-					}, this.serverShared));
+					};
+					if (this.credentials.rid) joinPacket.r = this.credentials.rid;
+					if (this.credentials.ownerSecret) joinPacket.s = this.credentials.ownerSecret;
+					if (this.credentials.deviceId) joinPacket.d = this.credentials.deviceId;
+					this.sendMessage(this.encryptServerMessage(joinPacket, this.serverShared));
 					if (this.callbacks.onServerSecured) {
 						try {
 							this.callbacks.onServerSecured()
@@ -271,6 +282,13 @@ class NodeCrypt {
 			if (this.isString(serverDecrypted.s)) {
 				this.myClientId = serverDecrypted.s;
 			}
+			// Room settings the server tells us about (owner status, sharing, lifetime)
+			this.roomInfo = {
+				owner: serverDecrypted.ow === true,
+				claimed: serverDecrypted.nc === true,
+				noShare: serverDecrypted.ns === true,
+				ttlHours: Number(serverDecrypted.ttl) || 0
+			};
 			try {
 				for (const clientId in this.channel) {
 					if (serverDecrypted.p.indexOf(clientId) < 0) {
@@ -308,10 +326,23 @@ class NodeCrypt {
 					}
 				}
 				try {
-					this.callbacks.onClientList(clients, this.myClientId || null)
+					this.callbacks.onClientList(clients, this.myClientId || null, this.roomInfo || null)
 				} catch (error) {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
+			}
+			return
+		}
+		// Offline messages waiting for us / reply to one we left
+		if (serverDecrypted.a === 'b' && this.isArray(serverDecrypted.p)) {
+			if (this.callbacks.onMailbox) {
+				try { this.callbacks.onMailbox(serverDecrypted.p) } catch (error) { this.logEvent('onMessage-mailbox-callback', error, 'error') }
+			}
+			return
+		}
+		if (serverDecrypted.a === 'q') {
+			if (this.callbacks.onMailboxReply) {
+				try { this.callbacks.onMailboxReply(serverDecrypted) } catch (error) { this.logEvent('onMessage-mailbox-reply-callback', error, 'error') }
 			}
 			return
 		}
@@ -414,13 +445,15 @@ class NodeCrypt {
 	async onClose(event) {
 		this.logEvent('onClose', event);
 		this.disconnect();
-		// 4403: the node's room allow-list refused this room. Do not retry.
-		if (event && event.code === 4403) {
+		// 4400 bad room, 4403 not on the allow-list, 4410 closed by its owner,
+		// 4411 expired, 4429 node full. None of these succeed on a retry.
+		if (event && [4400, 4403, 4404, 4410, 4411, 4429].includes(event.code)) {
+			const denyCode = event.code;
 			this.credentials = null;
 			this.stopReconnect();
 			if (this.callbacks.onRoomDenied) {
 				try {
-					this.callbacks.onRoomDenied()
+					this.callbacks.onRoomDenied(denyCode)
 				} catch (error) {
 					this.logEvent('onClose-room-denied-callback', error, 'error')
 				}
@@ -534,6 +567,25 @@ class NodeCrypt {
 			this.logEvent('sendMessage', error, 'error')
 		}
 		return (false)
+	}
+
+	// Owner-only actions ('close' | 'noshare' | 'ttl'). The server re-checks
+	// the secret on every call, so a stolen session id alone is not enough.
+	sendOwnerOp(kind, value) {
+		if (!this.serverShared || !this.credentials || !this.credentials.ownerSecret) return false;
+		return this.sendMessage(this.encryptServerMessage({
+			a: 'o', k: kind, v: value, s: this.credentials.ownerSecret
+		}, this.serverShared));
+	}
+
+	// Leave an encrypted offline message / confirm receipt of delivered ones
+	putMailbox(blob, requestId) {
+		if (!this.serverShared) return false;
+		return this.sendMessage(this.encryptServerMessage({ a: 'p', m: blob, i: requestId }, this.serverShared));
+	}
+	ackMailbox(ids) {
+		if (!this.serverShared || !ids || !ids.length) return false;
+		return this.sendMessage(this.encryptServerMessage({ a: 'k', p: ids }, this.serverShared));
 	}
 
 	// Send a message to all channels

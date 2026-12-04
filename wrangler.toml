@@ -37,3 +37,8 @@ new_sqlite_classes = ["ChatRoom"]
 #                      per room every 10 minutes. Only the room hash prefix is
 #                      included — never the password or any message.
 #   MODE               Leave unset. "chat" is the default; "drop" is reserved.
+
+# Optional: change this value in the Cloudflare dashboard (Settings -> Variables)
+# to take the node back if you ever lose your owner link. Rooms already written
+# on tags keep working; you simply claim the node again by creating a room.
+#   RESET_OWNER = "any-new-value"

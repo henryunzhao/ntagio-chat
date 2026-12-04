@@ -28,6 +28,8 @@ export function setupEmojiPicker({
 		const oldPicker = $('emoji-picker', btn.parentNode);
 		if (oldPicker) oldPicker.remove();
 		const picker = document.createElement('emoji-picker');
+		// Emoji data ships with the app (no third-party CDN request).
+		picker.dataSource = './emoji/en.json';
 		picker.style.display = 'none';
 		btn.parentNode.style.position = 'relative';
 		btn.parentNode.appendChild(picker);

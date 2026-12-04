@@ -32,15 +32,18 @@ Prefer not to use GitHub? A Windows portable deployer (`ntagio-portable-win.zip`
 no Node install) is offered on the setup page at <https://ntagio.com/setup>.
 
 Messages are live only: both people must keep the room open at the same time.
-Nothing is stored offline, and closing the page loses the conversation.
+Live messages are never stored, and closing the page loses the conversation. The one exception is a note left while you are alone in the room (see below).
 
 ## How it works
 
 - **Frontend:** framework-free ES modules, built with Vite.
 - **Backend:** Cloudflare Workers + Durable Objects, used as a blind relay.
 - **Transport:** WebSocket, with end-to-end encryption between clients.
-- **Storage:** nothing persistent. The Durable Object holds the room in
-  memory while people are connected; there is no message history.
+- **Storage:** no message history. Live messages exist only in memory. The only
+  data kept is room settings (owner proof hash, lifetime, closed/sharing flags) and
+  encrypted notes left for later, deleted once read or after 7 days.
+- **Closed by default:** only the node owner (the first person to create a room) can create rooms. Strangers who know the address cannot.
+- **Limits:** 20 connections per address, 300 per node, 100 active rooms.
 
 The room password is a key-derivation factor and travels only in the URL
 fragment (after `#`), so it is never sent to the server. The server sees

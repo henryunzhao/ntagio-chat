@@ -31,10 +31,11 @@ import {
 	notifyMessage         // 通知信息提示 / Display notification message
 } from './util.settings.js';
 import { t, updateStaticTexts } from './util.i18n.js';
+import { startIdleWatch, markActivity, consumeIdleNotice } from './util.idle.js';
 
 // NFC tap-link support (BIANTIE LA geek kit fork)
 // NFC 碰一碰链接支持
-import { applyNfcHash } from './util.nfc.js';
+import { applyNfcHash, showBanner, bindDeniedBanner } from './util.nfc.js';
 
 // 从 util.theme.js 中导入主题功能函数
 // Import theme functions from util.theme.js
@@ -55,7 +56,8 @@ import {
 import {
 	roomsData,         // 当前所有房间的数据 / Data of all rooms
 	activeRoomIndex,   // 当前激活的房间索引 / Index of the active room
-	joinRoom           // 加入房间的函数 / Function to join a room
+	joinRoom,          // 加入房间的函数 / Function to join a room
+	leaveOfflineMessage // 留言给之后上线的人 / Leave a message for later
 } from './room.js';
 
 // 从 chat.js 中导入聊天功能相关的函数
@@ -102,6 +104,7 @@ updateStaticTexts();
 window.addSystemMsg = addSystemMsg;
 window.addOtherMsg = addOtherMsg;
 window.joinRoom = joinRoom;
+window.__ncActivity = markActivity;
 window.notifyMessage = notifyMessage;
 window.setupEmojiPicker = setupEmojiPicker;
 window.handleFileMessage = handleFileMessage;
@@ -110,6 +113,7 @@ window.downloadFile = downloadFile;
 // Read-only accessor used by the NFC settings block
 // 供 NFC 设置区读取当前房间
 window.__ncGetActiveRoom = () => roomsData[activeRoomIndex] || null;
+window.__ncHasRooms = () => roomsData.length > 0;
 
 // 当 DOM 内容加载完成后执行初始化逻辑
 // Run initialization logic when the DOM content is fully loaded
@@ -231,6 +235,10 @@ window.addEventListener('DOMContentLoaded', () => {
 				} else {
 					// 公共频道图片消息发送
 					// Send image message to public channel
+					if (rd.alone) {
+						addSystemMsg(t('system.alone_no_media', 'Photos and files can only be sent while someone else is in the room.'));
+						return;
+					}
 					rd.chat.sendChannelMessage('image', messageContent);
 					addMsg(messageContent, false, 'image');
 				}
@@ -263,8 +271,18 @@ window.addEventListener('DOMContentLoaded', () => {
 				} else {
 					// 公共频道消息发送
 					// Send public message
-					rd.chat.sendChannelMessage('text', text);
-					addMsg(text);				}
+					if (rd.alone) {
+						// Nobody else is here: leave it for the next person to join.
+						const left = leaveOfflineMessage(rd, text);
+						if (!left.ok) { addSystemMsg(left.msg); return; }
+						addMsg(text);
+						const bubbles = document.querySelectorAll('#chat-area .bubble.me .bubble-meta');
+						const last = bubbles[bubbles.length - 1];
+						if (last) last.textContent += ' · ' + t('ui.left_for_later', 'left for later');
+					} else {
+						rd.chat.sendChannelMessage('text', text);
+						addMsg(text);
+					}				}
 			}
 			
 			// 清空输入框并触发 input 事件
@@ -379,6 +397,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
 	// If the page was opened from an NFC tag (#room=…&pwd=…), join right away.
 	// 如果是从 NFC 标签打开的（#room=…&pwd=…），直接进房。
+	bindDeniedBanner();
+	startIdleWatch();
+	const idleMinutes = consumeIdleNotice();
+	if (idleMinutes) {
+		showBanner(t('system.idle_exit', 'You were signed out after {n} minutes of inactivity.').replace('{n}', idleMinutes));
+	}
 	applyNfcHash();
 });
 

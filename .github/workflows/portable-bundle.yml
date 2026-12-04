@@ -14,6 +14,8 @@ on:
     branches: [main]
     paths:
       - "client/**"
+      - "dist/**"
+      - "deploy.cmd"
       - "worker/**"
       - "site/**"
       - "wrangler.toml"
@@ -36,8 +38,8 @@ env:
   BASE_TAG: v1.0
   BASE_ASSET: ntagio-portable-v1.0.zip
   # Product asset: matches /latest/download on the setup page (site/index.html).
-  # Uploaded to v3.0 with --clobber; never written back to v1.0.
-  RELEASE_TAG: v3.0
+  # Uploaded to v3.1 with --clobber; never written back to v1.0.
+  RELEASE_TAG: v3.1
   ASSET: ntagio-portable-win.zip
 
 jobs:
@@ -77,16 +79,20 @@ jobs:
           gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
           unzip -q "base/$BASE_ASSET" -d base/unpacked
 
-      - name: Swap in current dist, worker and wrangler.toml
+      - name: Swap in current dist, worker, wrangler.toml and deploy.cmd
         run: |
           set -e
           rm -rf base/unpacked/ntagio-portable/dist base/unpacked/ntagio-portable/worker
           cp -r dist base/unpacked/ntagio-portable/dist
           cp -r worker base/unpacked/ntagio-portable/worker
           cp wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
+          # deploy.cmd comes from the repo so its wording and its
+          # "use the prebuilt dist" step always match this release
+          cp deploy.cmd base/unpacked/ntagio-portable/deploy.cmd
           diff -qr dist base/unpacked/ntagio-portable/dist
           diff -qr worker base/unpacked/ntagio-portable/worker
           diff -q wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
+          diff -q deploy.cmd base/unpacked/ntagio-portable/deploy.cmd
 
       - name: Verify fixed code before packing
         run: |
@@ -94,7 +100,10 @@ jobs:
           grep -q 'ensureKeyPair' worker/index.js
           grep -q 'if (idx >= 0)' worker/index.js
           ! grep -q '|| true' worker/utils.js
-          grep -q 'at most 15 characters' dist/assets/*.js
+          grep -q 'room name and password can have at most' dist/assets/*.js
+          grep -q 'resolveOwner' worker/index.js
+          grep -q 'ntagio_owner_node' dist/assets/*.js
+          grep -q 'prebuilt app' deploy.cmd
           grep -q 'login-modal open' dist/assets/*.js
           ! grep -q 'debug:!0' dist/assets/*.js
 
@@ -115,6 +124,7 @@ jobs:
           unzip -p "$ASSET" ntagio-portable/worker/index.js | cmp - worker/index.js
           unzip -p "$ASSET" ntagio-portable/worker/utils.js | cmp - worker/utils.js
           unzip -p "$ASSET" ntagio-portable/wrangler.toml | cmp - wrangler.toml
+          unzip -p "$ASSET" ntagio-portable/deploy.cmd | cmp - deploy.cmd
           echo "entries: $(unzip -l "$ASSET" | tail -1 | awk '{print $2}')"
           echo "size:    $(stat -c%s "$ASSET") bytes"
 

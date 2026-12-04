@@ -8,6 +8,9 @@
 // - pwd  : room password, optional, max 15 chars
 // - name : display name, optional, auto-generated when missing
 //
+import { t } from './util.i18n.js';
+import { isValidOwnerSecret } from './util.roomkeys.js';
+
 // Written by the BIANTIE LA geek-kit fork. Upstream: shuaiplus/nodecrypt (ISC).
 
 const MAX_FIELD = 15;        // must match the login form maxlength
@@ -74,12 +77,15 @@ export function parseNfcHash(rawHash) {
 	if (!room) return null;
 	const pwd = (params.get('pwd') || '').trim();
 	let name = (params.get('name') || '').trim();
-	const owner = params.get('owner') === '1' || params.get('role') === 'owner'
-		|| /^owner$/i.test(name);
+	// An owner link carries the owner secret (owner=<secret>). The old
+	// owner=1 / role=owner / name=Owner switches no longer grant anything:
+	// ownership is proven to the server, not claimed by the link.
+	const ownerRaw = (params.get('owner') || '').trim();
+	const ownerSecret = isValidOwnerSecret(ownerRaw) ? ownerRaw : null;
 	if (!name) {
 		name = 'Guest_' + Math.random().toString(36).slice(2, 6).toUpperCase();
 	}
-	return { room, pwd, name, owner };
+	return { room, pwd, name, ownerSecret };
 }
 
 // Strip the fragment as soon as it is read, so the password never sits in the
@@ -134,7 +140,7 @@ export function nfcLinkBudget(url) {
 	};
 }
 
-function showBanner(text) {
+export function showBanner(text) {
 	injectStyles();
 	document.querySelectorAll('.nfc-banner').forEach((el) => el.remove());
 	const el = document.createElement('div');
@@ -156,6 +162,15 @@ function fillField(id, value) {
 
 // Read the tap link, jump straight into the room, and report the result.
 // Returns true when a tap link was present and a join was attempted.
+// Show why a node refused a room, on the login page as well as for tap links.
+export function bindDeniedBanner() {
+	if (deniedListenerBound) return;
+	deniedListenerBound = true;
+	window.addEventListener('ntagio:room-denied', (e) => {
+		showBanner((e && e.detail && e.detail.text) || t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.'));
+	});
+}
+
 export function applyNfcHash() {
 	injectStyles();
 	const data = parseNfcHash();
@@ -167,7 +182,7 @@ export function applyNfcHash() {
 	// The login form allows at most 15 characters. A longer link used to be cut
 	// silently, which put the visitor in a different room than the tag names.
 	if (data.room.length > MAX_FIELD || data.pwd.length > MAX_FIELD) {
-		showBanner('This tag link is not valid: room name and password can have at most ' + MAX_FIELD + ' characters.');
+		showBanner(t('nfc.link_invalid', 'This tag link is not valid: room name and password can have at most {n} characters.').replace('{n}', MAX_FIELD));
 		return false;
 	}
 
@@ -175,12 +190,7 @@ export function applyNfcHash() {
 	const pwd = data.pwd;
 	const name = data.name.slice(0, MAX_FIELD);
 
-	if (!deniedListenerBound) {
-		deniedListenerBound = true;
-		window.addEventListener('ntagio:room-denied', () => {
-			showBanner('This node does not allow that room. Check the room name on your tag.');
-		});
-	}
+	bindDeniedBanner();
 
 	fillField('userName', name);
 	fillField('roomName', room);
@@ -188,10 +198,10 @@ export function applyNfcHash() {
 
 	const loginContainer = document.getElementById('login-container');
 	if (loginContainer) loginContainer.style.display = 'none';
-	const banner = showBanner(`Tapped — joining #${room} …`);
+	const banner = showBanner(t('nfc.joining', 'Tapped — joining #{room} …').replace('{room}', room));
 
 	if (typeof window.joinRoom !== 'function') {
-		if (banner) banner.textContent = 'This build cannot join rooms.';
+		if (banner) banner.textContent = t('nfc.cannot_join', 'This build cannot join rooms.');
 		return false;
 	}
 
@@ -199,18 +209,18 @@ export function applyNfcHash() {
 	window.joinRoom(name, room, pwd, null, (ok) => {
 		settled = true;
 		if (!ok) {
-			if (banner) banner.textContent = 'Could not join — check the link on your tag.';
+			if (banner) banner.textContent = t('nfc.join_failed', 'Could not join — check the link on your tag.');
 			if (loginContainer) loginContainer.style.display = '';
 		} else {
-			if (banner) banner.textContent = `Connected to #${room}`;
+			if (banner) banner.textContent = t('nfc.connected', 'Connected to #{room}').replace('{room}', room);
 		}
-	}, data.owner);
+	}, data.ownerSecret, true);
 
 	// Safety net: if the server never answers, put the login form back so the
 	// buyer is not stuck on a blank screen.
 	setTimeout(() => {
 		if (!settled) {
-			if (banner) banner.textContent = 'No response — check your connection.';
+			if (banner) banner.textContent = t('nfc.no_response', 'No response — check your connection.');
 			if (loginContainer) loginContainer.style.display = '';
 		}
 	}, 8000);
@@ -218,32 +228,42 @@ export function applyNfcHash() {
 	return true;
 }
 
-// Settings panel block: shows the tap link of the active room and copies it.
+// Settings panel block (owner only): the tag link to write, plus an owner
+// link that restores owner controls on another phone.
 export function nfcSettingsSectionHtml() {
 	return `
 		<div class="settings-section">
-			<div class="settings-section-title">NFC Tap Link</div>
+			<div class="settings-section-title">${t('nfc.title', 'NFC Tap Link')}</div>
 			<div class="settings-item">
 				<div class="settings-item-label">
-					<div>Write this link to your NFC tag</div>
+					<div>${t('nfc.write_this', 'Write this link to your NFC tag')}</div>
 				</div>
-				<button type="button" id="settings-nfc-copy" class="nfc-copy-btn">Copy</button>
+				<button type="button" id="settings-nfc-copy" class="nfc-copy-btn">${t('nfc.copy', 'Copy')}</button>
 			</div>
-			<div id="settings-nfc-preview" class="nfc-preview">Open a room first.</div>
+			<div id="settings-nfc-preview" class="nfc-preview">${t('nfc.open_room_first', 'Open a room first.')}</div>
+			<div class="settings-item" style="margin-top:14px">
+				<div class="settings-item-label">
+					<div>${t('nfc.owner_link', 'Owner link')}</div>
+					<div class="settings-item-desc">${t('nfc.owner_link_desc', 'Keep it private. Opening it on another phone gives that phone the owner controls.')}</div>
+				</div>
+				<button type="button" id="settings-owner-copy" class="nfc-copy-btn">${t('nfc.copy', 'Copy')}</button>
+			</div>
 		</div>
 	`;
 }
 
-// Bind the copy button. Called right after the settings panel is rendered.
+// Bind the copy buttons. Called right after the settings panel is rendered.
 export function bindNfcSettings(root) {
 	const btn = root ? root.querySelector('#settings-nfc-copy') : null;
+	const ownerBtn = root ? root.querySelector('#settings-owner-copy') : null;
 	const preview = root ? root.querySelector('#settings-nfc-preview') : null;
 	if (!btn || !preview) return;
 
 	const rd = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
 	if (!rd || !rd.roomName) {
 		btn.disabled = true;
-		preview.textContent = 'Open a room first, then come back here.';
+		if (ownerBtn) ownerBtn.disabled = true;
+		preview.textContent = t('nfc.open_room_first2', 'Open a room first, then come back here.');
 		return;
 	}
 
@@ -257,32 +277,42 @@ export function bindNfcSettings(root) {
 
 	const meta = document.createElement('div');
 	meta.style.marginTop = '6px';
+	const bytes = `<b>${budget.tagBytes}</b>`;
 	if (budget.fitsNtag213) {
-		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — fits NTAG213 (144 B) and NTAG215 (504 B).`;
+		meta.innerHTML = `${bytes} ${t('nfc.bytes_ok', 'tag bytes — fits NTAG213 (144 B) and NTAG215 (504 B).')}`;
 	} else if (budget.fitsNtag215) {
-		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — <span class="nfc-warn">too long for NTAG213, use NTAG215</span>.`;
+		meta.innerHTML = `${bytes} ${t('nfc.bytes_215', 'tag bytes —')} <span class="nfc-warn">${t('nfc.use_215', 'too long for NTAG213, use NTAG215')}</span>.`;
 	} else {
-		meta.innerHTML = `<b>${budget.tagBytes}</b> tag bytes (${budget.chars} URL chars) — <span class="nfc-warn">too long for both tags, shorten the room name</span>.`;
+		meta.innerHTML = `${bytes} ${t('nfc.bytes_long', 'tag bytes —')} <span class="nfc-warn">${t('nfc.too_long', 'too long for both tags, shorten the room name')}</span>.`;
 	}
 	preview.appendChild(meta);
 
 	const verify = document.createElement('div');
 	verify.style.marginTop = '6px';
-	verify.textContent = 'After writing, read the tag back with NFC Tools and compare it with the link above.';
+	verify.textContent = t('nfc.verify', 'After writing, read the tag back with NFC Tools and compare it with the link above.');
 	preview.appendChild(verify);
 
-	btn.onclick = async () => {
+	const copy = async (text, button) => {
 		try {
-			await navigator.clipboard.writeText(url);
+			await navigator.clipboard.writeText(text);
 		} catch (e) {
 			const ta = document.createElement('textarea');
-			ta.value = url;
+			ta.value = text;
 			document.body.appendChild(ta);
 			ta.select();
 			try { document.execCommand('copy'); } catch (err) { /* ignore */ }
 			ta.remove();
 		}
-		btn.textContent = 'Copied';
-		setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+		button.textContent = t('nfc.copied', 'Copied');
+		setTimeout(() => { button.textContent = t('nfc.copy', 'Copy'); }, 1500);
 	};
+
+	btn.onclick = () => copy(url, btn);
+	if (ownerBtn) {
+		if (rd.ownerSecret) {
+			ownerBtn.onclick = () => copy(url + '&owner=' + encodeURIComponent(rd.ownerSecret), ownerBtn);
+		} else {
+			ownerBtn.disabled = true;
+		}
+	}
 }

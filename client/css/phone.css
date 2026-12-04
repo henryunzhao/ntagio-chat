@@ -82,8 +82,8 @@
 	/* Settings sidebar overlays the slide-over */
 	.settings-sidebar {
 		position: fixed;
-		width: 60vw;
-		max-width: none;
+		width: 86vw;
+		max-width: 360px;
 		background: rgba(255, 255, 255, 0.97);
 		-webkit-backdrop-filter: saturate(180%) blur(24px);
 		backdrop-filter: saturate(180%) blur(24px);

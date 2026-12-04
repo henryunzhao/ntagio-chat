@@ -27,7 +27,8 @@ import { escapeHTML } from './util.string.js';
 const DEFAULT_SETTINGS = {
 	notify: false,
 	sound: false,
-	theme: 'theme1'
+	theme: 'theme1',
+	idleMinutes: 30
 	// 注意：我们不设置默认语言，让系统自动检测浏览器语言
 	// Note: We don't set a default language, let the system auto-detect browser language
 };
@@ -54,13 +55,15 @@ function saveSettings(settings) {
 		notify,
 		sound,
 		theme,
-		language
+		language,
+		idleMinutes
 	} = settings;
 	localStorage.setItem('settings', JSON.stringify({
 		notify,
 		sound,
 		theme,
-		language
+		language,
+		idleMinutes
 	}))
 }
 
@@ -100,7 +103,10 @@ function setupSettingsPanel() {
 	const activeRoom = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
 	const currentName = activeRoom && activeRoom.myUserName ? activeRoom.myUserName : '';
 	// Tag-writing tools are owner-only. Visitors just get the normal preferences.
-	const isOwner = !!(activeRoom && (activeRoom.isOwner || /^owner$/i.test(String(activeRoom.myUserName || '').trim())));
+	// Owner status comes from the server (it checks the owner secret), not from the name typed.
+	const isOwner = !!(activeRoom && activeRoom.isOwner);
+	const idleChoices = [[15, '15'], [30, '30'], [60, '60'], [0, null]];
+	const ttlChoices = [[0, null], [24, '1'], [168, '7'], [720, '30']];
 	settingsContent.innerHTML = `
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.profile', 'Your profile')}</div>
@@ -161,10 +167,81 @@ function setupSettingsPanel() {
 			</div>
 		</div>
 
+		<div class="settings-section">
+			<div class="settings-section-title">${t('settings.privacy', 'Privacy')}</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.idle_exit', 'Auto sign-out')}</div>
+					<div class="settings-item-desc">${t('settings.idle_exit_desc', 'Leave all rooms after this long without activity.')}</div>
+				</div>
+				<div class="language-selector">
+					<select id="settings-idle" class="language-select">
+						${idleChoices.map(([v, n]) => `<option value="${v}" ${Number(settings.idleMinutes) === v ? 'selected' : ''}>${n ? t('settings.minutes', '{n} minutes').replace('{n}', n) : t('settings.off', 'Off')}</option>`).join('')}
+					</select>
+				</div>
+			</div>
+		</div>
+
 		${isOwner ? nfcSettingsSectionHtml() : ''}
+
+		${isOwner ? `
+		<div class="settings-section">
+			<div class="settings-section-title">${t('settings.room_controls', 'Room controls (owner)')}</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.block_share', 'Block members from sharing the link')}</div>
+					<div class="settings-item-desc">${t('settings.block_share_desc', 'Hides the Share button. Anyone who already has the link can still use it.')}</div>
+				</div>
+				<label class="switch">
+					<input type="checkbox" id="settings-noshare" ${activeRoom.noShare ? 'checked' : ''}>
+					<span class="slider"></span>
+				</label>
+			</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.room_lifetime', 'Room lifetime')}</div>
+					<div class="settings-item-desc">${t('settings.room_lifetime_desc', 'After everyone has left, the link stops working after this long. You can always get back in.')}</div>
+				</div>
+				<div class="language-selector">
+					<select id="settings-ttl" class="language-select">
+						${ttlChoices.map(([v, n]) => `<option value="${v}" ${Number(activeRoom.ttlHours || 0) === v ? 'selected' : ''}>${n ? t('settings.days', '{n} days').replace('{n}', n).replace(/^1 days/, '1 day') : t('settings.never', 'Never')}</option>`).join('')}
+					</select>
+				</div>
+			</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.close_room', 'Close room')}</div>
+					<div class="settings-item-desc">${t('settings.close_room_desc', 'Disconnects everyone now. The link stays closed until you open the room again.')}</div>
+				</div>
+				<button type="button" id="settings-close-room" class="nfc-copy-btn" style="background:#d70015">${t('settings.close_room_btn', 'Close')}</button>
+			</div>
+		</div>` : ''}
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);
 	const soundCheckbox = $('#settings-sound', settingsContent);
 	const languageSelect = $('#settings-language', settingsContent);
+
+	// Idle sign-out
+	const idleSelect = $('#settings-idle', settingsContent);
+	if (idleSelect) {
+		on(idleSelect, 'change', e => {
+			settings.idleMinutes = Number(e.target.value);
+			saveSettings(settings);
+		});
+	}
+
+	// Owner room controls (the server verifies the owner secret on each action)
+	if (isOwner && activeRoom && activeRoom.chat) {
+		const noShare = $('#settings-noshare', settingsContent);
+		const ttl = $('#settings-ttl', settingsContent);
+		const closeBtn = $('#settings-close-room', settingsContent);
+		if (noShare) on(noShare, 'change', e => activeRoom.chat.sendOwnerOp('noshare', e.target.checked));
+		if (ttl) on(ttl, 'change', e => activeRoom.chat.sendOwnerOp('ttl', Number(e.target.value)));
+		if (closeBtn) on(closeBtn, 'click', () => {
+			if (confirm(t('settings.close_room_confirm', 'Close this room for everyone, including you?'))) {
+				activeRoom.chat.sendOwnerOp('close', true);
+			}
+		});
+	}
 
 	// Bind the NFC tap-link copy button
 	// 绑定 NFC 链接复制按钮

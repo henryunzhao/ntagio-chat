@@ -7,6 +7,7 @@ import {
 import {
 	renderChatArea,
 	addSystemMsg,
+	addOtherMsg,
 	updateChatInputStyle
 } from './chat.js';
 import {
@@ -16,6 +17,10 @@ import {
 import {
 	escapeHTML
 } from './util.string.js';
+import {
+	deriveRoomMaterial, sealMail, openMail, MAILBOX_MIN_PASSWORD,
+	getOwnerSecret, saveOwnerSecret, newOwnerSecret, isValidOwnerSecret, getDeviceId
+} from './util.roomkeys.js';
 import {
 	$id,
 	createElement
@@ -92,21 +97,50 @@ export function renderRooms(activeId = 0) {
 	})
 }
 
+// Text shown when the node refuses or ends a room (by WebSocket close code)
+function deniedText(code) {
+	if (code === 4410) return t('system.room_closed', 'This room was closed by its owner.');
+	if (code === 4411) return t('system.room_expired', 'This room has expired. Ask the owner for a new link.');
+	if (code === 4429) return t('system.node_busy', 'This node is busy right now. Try again in a few minutes.');
+	if (code === 4404) return t('system.room_unknown', 'This tag is not set up on this node. Only the node owner can create rooms — use the link on your tag.');
+	if (code === 4400) return t('system.room_bad', 'This room link is not valid.');
+	return t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.');
+}
+
 // Join a room
 // 加入一个房间
-export function joinRoom(userName, roomName, password, modal = null, onResult, isOwner = false) {
+//   ownerSecret : owner proof from an owner link (optional)
+//   fromTap     : true when opened from a tap link — a visitor then does not
+//                 create an owner secret of their own
+export function joinRoom(userName, roomName, password, modal = null, onResult, ownerSecret = null, fromTap = false) {
 	const newRd = getNewRoomData();
 	newRd.roomName = roomName;
 	newRd.myUserName = userName;
 	newRd.password = password;
-	// Only the owner needs the NFC tag-writing tools in Settings.
-	newRd.isOwner = !!isOwner || /^owner$/i.test(String(userName || '').trim());
+	// Owner status is decided by the server, never by the name someone types.
+	newRd.isOwner = false;
+	newRd.noShare = false;
+	newRd.ttlHours = 0;
+	newRd.alone = false;
+	newRd.mailKey = null;
+	newRd.mailAllowed = (password || '').length >= MAILBOX_MIN_PASSWORD;
+
+	// Whoever creates a room from the login form becomes its owner; the secret
+	// stays on this device. Opening your own tag again on this device (or an
+	// owner link on another one) proves ownership again.
+	let secret = isValidOwnerSecret(ownerSecret) ? ownerSecret : getOwnerSecret();
+	if (!secret && !fromTap) secret = newOwnerSecret();
+	if (secret) saveOwnerSecret(secret);
+	newRd.ownerSecret = secret || null;
+
 	roomsData.push(newRd);
 	const idx = roomsData.length - 1;
 	switchRoom(idx);
 	const sidebarUsername = $id('sidebar-username');
 	if (sidebarUsername) sidebarUsername.textContent = userName;
 	setSidebarAvatar(userName);
+	// Room positions shift when another room is closed, so look it up by identity.
+	const at = () => roomsData.indexOf(newRd);
 	let closed = false;
 	const callbacks = {
 		onServerClosed: () => {
@@ -129,43 +163,127 @@ export function joinRoom(userName, roomName, password, modal = null, onResult, i
 				onResult(true)
 			}
 			addSystemMsg(t('system.secured', 'Secure connection established'))
-			addSystemMsg(t('system.room_ready', 'Room ready — open Settings → NFC Tap Link to copy your tag link.'))
 			if (/^Guest_/i.test(userName)) {
 				addSystemMsg(t('system.name_hint', 'You joined as a guest. Change your name in Settings → Display name.'))
 			}
 		},
-		onRoomDenied: () => {
-			const text = t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.');
-			roomsData[idx].messages.push({ type: 'system', text });
-			if (activeRoomIndex === idx) addSystemMsg(text, true);
-			window.dispatchEvent(new CustomEvent('ntagio:room-denied', { detail: { room: roomName } }))
+		onRoomDenied: (code) => {
+			const text = deniedText(code);
+			const wasShown = at() >= 0;
+			if (wasShown) newRd.messages.push({ type: 'system', text });
+			if (wasShown && activeRoomIndex === at()) addSystemMsg(text, true);
+			window.dispatchEvent(new CustomEvent('ntagio:room-denied', { detail: { room: roomName, code, text } }))
 			// The UI was shown optimistically on onServerSecured, before the
 			// server validated the room. Roll it back: reset the login button
 			// and remove the dead room so the sidebar has no ghost entry.
-			if (onResult && !closed) {
+			// onServerSecured has usually already reported success, so do not
+			// check `closed` here: the login button must always be re-enabled.
+			if (onResult) {
 				closed = true;
 				onResult(false)
 			}
 			if (modal) modal.remove();
-			else {
+			const dropIdx = at();
+			if (dropIdx >= 0) roomsData.splice(dropIdx, 1);
+			if (roomsData.length) {
+				switchRoom(Math.max(0, Math.min(activeRoomIndex, roomsData.length - 1)));
+			} else if (!modal) {
 				const loginContainer = $id('login-container');
 				const chatContainer = $id('chat-container');
 				if (loginContainer) loginContainer.style.display = '';
 				if (chatContainer) chatContainer.style.display = 'none';
 			}
-			const dropIdx = roomsData.indexOf(roomsData[idx]);
-			if (dropIdx >= 0) roomsData.splice(dropIdx, 1);
-			if (roomsData.length) switchRoom(Math.max(0, Math.min(activeRoomIndex, roomsData.length - 1)));
 		},
-		onClientSecured: (user) => handleClientSecured(idx, user),
-		onClientList: (list, selfId) => handleClientList(idx, list, selfId),
-		onClientLeft: (clientId) => handleClientLeft(idx, clientId),
-		onClientMessage: (msg) => handleClientMessage(idx, msg)
+		onClientSecured: (user) => handleClientSecured(at(), user),
+		onClientList: (list, selfId, info) => handleClientList(at(), list, selfId, info),
+		onClientLeft: (clientId) => handleClientLeft(at(), clientId),
+		onClientMessage: (msg) => { markActivity(); handleClientMessage(at(), msg) },
+		onMailbox: (items) => receiveOfflineMessages(newRd, items),
+		onMailboxReply: (reply) => {
+			if (reply && reply.ok === false) {
+				const why = {
+					online: t('system.mail_online', 'Someone just joined — send your message again.'),
+					full: t('system.mail_full', 'The mailbox is full (20 messages). Try again after they read some.'),
+					size: t('system.mail_size', 'That message is too long to leave for later.')
+				}[reply.e] || t('system.mail_failed', 'Could not leave the message.');
+				if (activeRoomIndex === at()) addSystemMsg(why);
+			}
+		}
 	};
-	const chatInst = new window.NodeCrypt(window.config, callbacks);
-	chatInst.setCredentials(userName, roomName, password);
-	chatInst.connect();
-	roomsData[idx].chat = chatInst
+	// Deriving the room keys takes a moment (PBKDF2); connect once they exist.
+	deriveRoomMaterial(roomName, password).then((mat) => {
+		if (at() < 0) return;                       // left before the keys were ready
+		newRd.mailKey = mat.mailKey;
+		const chatInst = new window.NodeCrypt(window.config, callbacks);
+		chatInst.setCredentials(userName, roomName, password, {
+			rid: mat.rid,
+			ownerSecret: secret || '',
+			deviceId: getDeviceId()
+		});
+		chatInst.connect();
+		newRd.chat = chatInst
+	}).catch(() => {
+		if (onResult && !closed) {
+			closed = true;
+			onResult(false)
+		}
+	});
+}
+
+// ---- Offline messages ------------------------------------------------------
+const MAIL_MAX_CHARS = 1000;
+
+// Called by the composer when nobody else is in the room.
+// Returns { ok: true } when the message was handed over, or { ok: false, msg }.
+export function leaveOfflineMessage(rd, text) {
+	if (!rd || !rd.chat || !rd.mailKey) {
+		return { ok: false, msg: t('system.mail_wait', 'Still connecting — try again in a moment.') };
+	}
+	if (!rd.mailAllowed) {
+		return { ok: false, msg: t('system.mail_need_pwd', 'Nobody else is here yet. Leaving a message for later needs a room password of at least 8 characters.') };
+	}
+	if (text.length > MAIL_MAX_CHARS) {
+		return { ok: false, msg: t('system.mail_long', 'A message left for later can be up to 1000 characters.') };
+	}
+	sealMail(rd.mailKey, { n: rd.myUserName, t: text, ts: Date.now() })
+		.then((blob) => { if (rd.chat) rd.chat.putMailbox(blob, String(Date.now())) })
+		.catch(() => addSystemMsg(t('system.mail_failed', 'Could not leave the message.')));
+	return { ok: true };
+}
+
+// Messages that were left for us while we were away.
+async function receiveOfflineMessages(rd, items) {
+	if (!rd || !rd.mailKey || !Array.isArray(items)) return;
+	const ids = [];
+	const shown = [];
+	for (const it of items) {
+		if (!it || typeof it.i !== 'string') continue;
+		ids.push(it.i);                                   // confirm even if unreadable, so it is not resent forever
+		try {
+			const m = await openMail(rd.mailKey, it.m);
+			if (m && typeof m.t === 'string' && typeof m.n === 'string') {
+				shown.push({ n: m.n.slice(0, 15), t: m.t.slice(0, MAIL_MAX_CHARS), ts: Number(m.ts) || Number(it.t) || Date.now() });
+			}
+		} catch (e) { /* not decryptable: drop it */ }
+	}
+	if (shown.length) {
+		const idx = roomsData.indexOf(rd);
+		const intro = t('system.mail_intro', 'Left for you while you were away (deleted from the server now):');
+		rd.messages.push({ type: 'system', text: intro, timestamp: Date.now() });
+		if (idx === activeRoomIndex) addSystemMsg(intro, true);
+		for (const m of shown) {
+			const label = m.n + t('ui.offline_tag', ' (offline)');
+			rd.messages.push({ type: 'other', text: m.t, userName: label, avatar: m.n, msgType: 'text', timestamp: m.ts });
+			if (idx === activeRoomIndex) addOtherMsg(m.t, label, m.n, true, 'text', m.ts);
+		}
+		if (window.notifyMessage) window.notifyMessage(rd.roomName, 'text', t('system.mail_notify', 'You have messages left while you were away'));
+	}
+	if (ids.length && rd.chat) rd.chat.ackMailbox(ids);
+}
+
+// Idle-exit bookkeeping: any activity resets the clock.
+function markActivity() {
+	if (typeof window.__ncActivity === 'function') window.__ncActivity();
 }
 
 // Change the display name of the active room and broadcast it to all peers.
@@ -197,9 +315,37 @@ if (typeof window !== 'undefined') window.__ncRenameSelf = renameActive;
 
 // Handle the client list update
 // 处理客户端列表更新
-export function handleClientList(idx, list, selfId) {
+// Add a system note to a room, shown right away if that room is on screen.
+function roomNote(rd, text) {
+	rd.messages.push({ type: 'system', text, timestamp: Date.now() });
+	if (roomsData[activeRoomIndex] === rd) addSystemMsg(text, true);
+}
+
+export function handleClientList(idx, list, selfId, info) {
 	const rd = roomsData[idx];
 	if (!rd) return;
+	if (info) {
+		rd.isOwner = !!info.owner;
+		rd.noShare = !!info.noShare;
+		rd.ttlHours = info.ttlHours || 0;
+		if (rd.isOwner && !rd.ownerHintShown) {
+			rd.ownerHintShown = true;
+			roomNote(rd, info.claimed
+				? t('system.node_claimed', "You are now the owner of this node. Only you can create rooms here — strangers who find the address cannot. Open Settings → NFC Tap Link to copy your tag link, and save your Owner link somewhere safe.")
+				: t('system.room_ready', 'Room ready — open Settings → NFC Tap Link to copy your tag link.'));
+		}
+	}
+	rd.alone = list.length === 0;
+	if (rd.alone && !rd.aloneHinted) {
+		// Wait a moment: people already in the room appear in the list a beat after we join.
+		rd.aloneHinted = true;
+		setTimeout(() => {
+			if (!rd.alone || roomsData.indexOf(rd) < 0) { rd.aloneHinted = false; return; }
+			roomNote(rd, rd.mailAllowed
+				? t('system.alone_mail', "You're the only one here. Messages you send now are left for the next person to join — encrypted, kept up to 7 days and deleted once they read them.")
+				: t('system.alone_live', "You're the only one here. Messages only reach people who are in the room at the same time."));
+		}, 2500);
+	}
 	const oldUserIds = new Set((rd.userList || []).map(u => u.clientId));
 	const newUserIds = new Set(list.map(u => u.clientId));
 	for (const oldId of oldUserIds) {
@@ -215,7 +361,8 @@ export function handleClientList(idx, list, selfId) {
 	rd.myId = selfId;
 	if (activeRoomIndex === idx) {
 		renderUserList(false);
-		renderMainHeader()
+		renderMainHeader();
+		updateChatInputStyle()
 	}
 	rd.initCount = (rd.initCount || 0) + 1;
 	if (rd.initCount === 2) {
@@ -229,6 +376,7 @@ export function handleClientList(idx, list, selfId) {
 export function handleClientSecured(idx, user) {
 	const rd = roomsData[idx];
 	if (!rd) return;
+	rd.alone = false;
 	rd.userMap[user.clientId] = user;
 	const existingUserIndex = rd.userList.findIndex(u => u.clientId === user.clientId);
 	if (existingUserIndex === -1) {
@@ -238,7 +386,8 @@ export function handleClientSecured(idx, user) {
 	}
 	if (activeRoomIndex === idx) {
 		renderUserList(false);
-		renderMainHeader()
+		renderMainHeader();
+		updateChatInputStyle()
 	}
 	if (!rd.isInitialized) {
 		return
@@ -280,9 +429,11 @@ export function handleClientLeft(idx, clientId) {
 	if (activeRoomIndex === idx) addSystemMsg(msg, true);
 	rd.userList = rd.userList.filter(u => u.clientId !== clientId);
 	delete rd.userMap[clientId];
+	rd.alone = rd.userList.length === 0;
 	if (activeRoomIndex === idx) {
 		renderUserList(false);
-		renderMainHeader()
+		renderMainHeader();
+		updateChatInputStyle()
 	}
 }
 
