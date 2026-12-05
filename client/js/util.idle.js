@@ -27,7 +27,7 @@ function check() {
 		return;
 	}
 	if (Date.now() - lastActivity < minutes * 60 * 1000) return;
-	try { sessionStorage.setItem('ntagio_idle', String(minutes)); } catch (e) { /* private mode */ }
+	try { sessionStorage.setItem('nfc_idle', String(minutes)); } catch (e) { /* private mode */ }
 	location.reload();                 // closes every socket and clears all chat from memory
 }
 
@@ -43,8 +43,8 @@ export function startIdleWatch() {
 // Returns the minutes of the idle exit that just happened, once.
 export function consumeIdleNotice() {
 	try {
-		const v = sessionStorage.getItem('ntagio_idle');
-		if (v) sessionStorage.removeItem('ntagio_idle');
+		const v = sessionStorage.getItem('nfc_idle');
+		if (v) sessionStorage.removeItem('nfc_idle');
 		return v ? Number(v) : 0;
 	} catch (e) {
 		return 0;

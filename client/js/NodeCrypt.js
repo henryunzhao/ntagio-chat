@@ -8,12 +8,9 @@ import {
 	ec as elliptic
 } from 'elliptic';
 import {
-	ModeOfOperation
-} from 'aes-js';
-import chacha from 'js-chacha20';
-import {
 	Buffer
 } from 'buffer';
+import { seal, open, toB64, fromB64 } from './util.aead.js';
 window.Buffer = Buffer;
 
 // Main NodeCrypt class for secure communication
@@ -28,7 +25,11 @@ class NodeCrypt {
 			reconnectDelay: config.reconnectDelay || 3000,
 			pingInterval: config.pingInterval || 20000,
 			debug: config.debug || false,
+			// Optional build-time pin (see brand.json / admin panel).
+			pinnedServerKeyFingerprint: config.pinnedServerKeyFingerprint || '',
 		};
+		this.serverKeyFingerprint = null;
+		this.serverKeyMismatch = null;
 		this.callbacks = {
 			onServerClosed: callbacks.onServerClosed || null,
 			onServerSecured: callbacks.onServerSecured || null,
@@ -36,10 +37,12 @@ class NodeCrypt {
 			onClientList: callbacks.onClientList || null,
 			onClientMessage: callbacks.onClientMessage || null,
 			onRoomDenied: callbacks.onRoomDenied || null,
+			onServerKeyMismatch: callbacks.onServerKeyMismatch || null,
+			onOwnerSecret: callbacks.onOwnerSecret || null,
 			onMailbox: callbacks.onMailbox || null,
 			onMailboxReply: callbacks.onMailboxReply || null,
 		};
-		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
+		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key_fp';
 		try {
 			this.clientEc = new elliptic('curve25519')
 		} catch (error) {
@@ -87,7 +90,11 @@ class NodeCrypt {
 				password: sha256(password),
 				rid: extra.rid || '',
 				ownerSecret: extra.ownerSecret || '',
-				deviceId: extra.deviceId || ''
+				deviceId: extra.deviceId || '',
+				// Stable-tag mode: the tag id is public and lets the server check
+				// the tag registry; the tag key never leaves the browser.
+				tagId: extra.tagId || '',
+				dayIndex: (extra.dayIndex === undefined || extra.dayIndex === null) ? null : Number(extra.dayIndex)
 			}
 		} catch (error) {
 			this.logEvent('setCredentials', error, 'error');
@@ -167,6 +174,7 @@ class NodeCrypt {
 		this.callbacks.onClientList = null;
 		this.callbacks.onClientMessage = null;
 		this.callbacks.onRoomDenied = null;
+		this.callbacks.onServerKeyMismatch = null;
 		this.callbacks.onMailbox = null;
 		this.callbacks.onMailboxReply = null;
 		this.clientEc = null;
@@ -224,6 +232,18 @@ class NodeCrypt {
 			if (data.type === 'server-key') {
 				const result = await this.handleServerKey(data.key);
 				if (!result) {
+					// A refused key must not be retried in a loop: stop here and
+					// let the UI explain what happened.
+					this.credentials = null;
+					this.stopReconnect();
+					this.disconnect();
+					if (this.callbacks.onServerKeyMismatch && this.serverKeyMismatch) {
+						try {
+							this.callbacks.onServerKeyMismatch(this.serverKeyMismatch)
+						} catch (error) {
+							this.logEvent('onMessage-key-mismatch-callback', error, 'error')
+						}
+					}
 					return
 				}
 			}
@@ -257,6 +277,10 @@ class NodeCrypt {
 					if (this.credentials.rid) joinPacket.r = this.credentials.rid;
 					if (this.credentials.ownerSecret) joinPacket.s = this.credentials.ownerSecret;
 					if (this.credentials.deviceId) joinPacket.d = this.credentials.deviceId;
+					// Tag-derived rooms identify themselves so the server can
+					// refuse unregistered tags and expired day windows.
+					if (this.credentials.tagId) joinPacket.t = this.credentials.tagId;
+					if (this.credentials.dayIndex !== null) joinPacket.i = this.credentials.dayIndex;
 					this.sendMessage(this.encryptServerMessage(joinPacket, this.serverShared));
 					if (this.callbacks.onServerSecured) {
 						try {
@@ -287,7 +311,12 @@ class NodeCrypt {
 				owner: serverDecrypted.ow === true,
 				claimed: serverDecrypted.nc === true,
 				noShare: serverDecrypted.ns === true,
-				ttlHours: Number(serverDecrypted.ttl) || 0
+				ttlHours: Number(serverDecrypted.ttl) || 0,
+				// Tag mode details, when the room came from a stable tag link.
+				tag: serverDecrypted.tg || null,
+				// Set when the server refused the room because the tag is
+				// unknown, disabled, or its day window has passed.
+				tagReason: serverDecrypted.tr || null
 			};
 			try {
 				for (const clientId in this.channel) {
@@ -330,6 +359,14 @@ class NodeCrypt {
 				} catch (error) {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
+			}
+			return
+		}
+		// A freshly redeemed CLAIM_TOKEN is exchanged for a random owner secret.
+		// It arrives once, over the encrypted channel, and must be saved locally.
+		if (serverDecrypted.a === 'owner' && this.isString(serverDecrypted.p)) {
+			if (this.callbacks.onOwnerSecret) {
+				try { this.callbacks.onOwnerSecret(serverDecrypted.p) } catch (error) { this.logEvent('onMessage-owner-callback', error, 'error') }
 			}
 			return
 		}
@@ -445,9 +482,11 @@ class NodeCrypt {
 	async onClose(event) {
 		this.logEvent('onClose', event);
 		this.disconnect();
-		// 4400 bad room, 4403 not on the allow-list, 4410 closed by its owner,
-		// 4411 expired, 4429 node full. None of these succeed on a retry.
-		if (event && [4400, 4403, 4404, 4410, 4411, 4429].includes(event.code)) {
+		// 4400 bad room, 4403 not on the allow-list, 4404 unknown room/tag,
+		// 4405 tag disabled, 4406 tag day window expired, 4410 closed by its
+		// owner, 4411 expired, 4429 node full, 4430 node disabled by its owner.
+		// None of these succeed on a retry.
+		if (event && [4400, 4403, 4404, 4405, 4406, 4410, 4411, 4429, 4430].includes(event.code)) {
 			const denyCode = event.code;
 			this.credentials = null;
 			this.stopReconnect();
@@ -624,69 +663,62 @@ class NodeCrypt {
 		return (false)
 	}
 
-	// Encrypt a message for the server
-	// 加密发送给服务器的消息
+	// Encrypt a message for the server (ChaCha20-Poly1305).
+	// 加密发送给服务器的消息（ChaCha20-Poly1305，带消息认证码）。
 	encryptServerMessage(message, key) {
-		let encrypted = '';
 		try {
-			message = Buffer.from(JSON.stringify(message), 'utf8');
-			if ((message.length % 16) !== 0) {
-				message = Buffer.from([...message, ...Buffer.alloc(16 - (message.length % 16))])
-			}
-			const iv = Buffer.from(crypto.getRandomValues(new Uint8Array(16)));
-			const cipher = new ModeOfOperation.cbc(key, iv);
-			encrypted = iv.toString('base64') + '|' + Buffer.from(cipher.encrypt(message)).toString('base64')
+			const plain = new Uint8Array(Buffer.from(JSON.stringify(message), 'utf8'));
+			return seal(this.asKeyBytes(key), plain);
 		} catch (error) {
 			this.logEvent('encryptServerMessage', error, 'error')
 		}
-		return (encrypted)
+		return ''
 	}
 
-	// Decrypt a message from the server
-	// 解密来自服务器的消息
+	// Decrypt a message from the server. Returns {} when the tag does not
+	// verify, which the caller treats as "not a valid packet" and ignores.
+	// 解密来自服务器的消息；认证失败返回 {}，调用方按无效包丢弃。
 	decryptServerMessage(message, key) {
-		let decrypted = {};
 		try {
-			const parts = message.split('|');
-			const decipher = new ModeOfOperation.cbc(key, Buffer.from(parts[0], 'base64'));
-			decrypted = JSON.parse(Buffer.from(decipher.decrypt(Buffer.from(parts[1], 'base64'))).toString('utf8').replace(/\0+$/, ''))
+			const plain = open(this.asKeyBytes(key), message);
+			if (!plain) return {};
+			return JSON.parse(Buffer.from(plain).toString('utf8'));
 		} catch (error) {
 			this.logEvent('decryptServerMessage', error, 'error')
 		}
-		return (decrypted)
+		return {}
 	}
 
-	// Encrypt a message for a client
-	// 加密发送给客户端的消息
+	// Encrypt a message for a client (ChaCha20-Poly1305).
+	// 加密发送给客户端的消息（ChaCha20-Poly1305，带消息认证码）。
 	encryptClientMessage(message, key) {
-		let encrypted = '';
 		try {
-			message = Buffer.from(JSON.stringify(message), 'utf8');
-			if ((message.length % 16) !== 0) {
-				message = Buffer.from([...message, ...Buffer.alloc(16 - (message.length % 16))])
-			}
-			const iv = Buffer.from(crypto.getRandomValues(new Uint8Array(12)));
-			const counter = Buffer.from(crypto.getRandomValues(new Uint8Array(4)));
-			const cipher = new chacha(key, iv, counter.reduce((a, b) => a * b));
-			encrypted = iv.toString('base64') + '|' + counter.toString('base64') + '|' + Buffer.from(cipher.encrypt(message)).toString('base64')
+			const plain = new Uint8Array(Buffer.from(JSON.stringify(message), 'utf8'));
+			return seal(this.asKeyBytes(key), plain);
 		} catch (error) {
 			this.logEvent('encryptClientMessage', error, 'error')
 		}
-		return (encrypted)
+		return ''
 	}
 
-	// Decrypt a message from a client
-	// 解密来自客户端的消息
+	// Decrypt a message from a client. Returns {} when the tag does not verify.
+	// 解密来自客户端的消息；认证失败返回 {}。
 	decryptClientMessage(message, key) {
-		let decrypted = {};
 		try {
-			const parts = message.split('|');
-			const decipher = new chacha(key, Buffer.from(parts[0], 'base64'), Buffer.from(parts[1], 'base64').reduce((a, b) => a * b));
-			decrypted = JSON.parse(Buffer.from(decipher.decrypt(Buffer.from(parts[2], 'base64'))).toString('utf8').replace(/\0+$/, ''))
+			const plain = open(this.asKeyBytes(key), message);
+			if (!plain) return {};
+			return JSON.parse(Buffer.from(plain).toString('utf8'));
 		} catch (error) {
 			this.logEvent('decryptClientMessage', error, 'error')
 		}
-		return (decrypted)
+		return {}
+	}
+
+	// Both shared secrets are stored as Buffers; the AEAD wants a Uint8Array
+	// view over exactly 32 bytes.
+	asKeyBytes(key) {
+		if (key instanceof Uint8Array) return key;
+		return new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
 	}
 
 	// XOR two hex strings
@@ -718,14 +750,59 @@ class NodeCrypt {
 		return (value && Object.prototype.toString.call(value) === '[object Object]' ? true : false)
 	}
 
-	// Handle server public key
-	// 处理服务器公钥
+	// Handle the server public key.
+	// 处理服务器公钥。
+	//
+	// The old code trusted whatever key arrived and silently overwrote the
+	// stored one, so a hijacked Worker or DNS entry could MITM the whole server
+	// channel on any reconnect. Now:
+	//   - the key's SHA-256 fingerprint is pinned on first use,
+	//   - a later change is refused unless it matches an explicit pin from
+	//     config (build-time) or the owner confirms a rotation,
+	//   - the fingerprint is exposed so the admin panel can display it.
 	async handleServerKey(serverKey) {
 		this.logEvent('handleServerKey', 'Received server key');
-		localStorage.removeItem(this.SERVER_KEY_STORAGE);
-		localStorage.setItem(this.SERVER_KEY_STORAGE, serverKey);
+		if (!this.isString(serverKey) || !serverKey) return false;
+
+		const fingerprint = await this.keyFingerprint(serverKey);
+		if (!fingerprint) return false;
+
+		const configuredPin = (this.config.pinnedServerKeyFingerprint || '').trim();
+		let storedPin = null;
+		try { storedPin = localStorage.getItem(this.SERVER_KEY_STORAGE); } catch (e) { /* private mode */ }
+
+		if (configuredPin && configuredPin !== fingerprint) {
+			// A build-time pin exists and this key does not match it. Refuse.
+			this.serverKeyMismatch = { expected: configuredPin, got: fingerprint };
+			this.logEvent('handleServerKey', 'pinned fingerprint mismatch', 'error');
+			return false;
+		}
+
+		if (!configuredPin && storedPin && storedPin !== fingerprint) {
+			// The key changed since we last talked to this node. Do not silently
+			// accept it: surface it and refuse, so the owner can confirm.
+			this.serverKeyMismatch = { expected: storedPin, got: fingerprint };
+			this.logEvent('handleServerKey', 'server key changed', 'error');
+			return false;
+		}
+
+		try { localStorage.setItem(this.SERVER_KEY_STORAGE, fingerprint); } catch (e) { /* private mode */ }
+		this.serverKeyFingerprint = fingerprint;
 		this.config.rsaPublic = serverKey;
-		return true
+		this.serverKeyMismatch = null;
+		return true;
+	}
+
+	// SHA-256 fingerprint of the SPKI public key, as lowercase hex.
+	async keyFingerprint(serverKey) {
+		try {
+			const bytes = Buffer.from(serverKey, 'base64');
+			const digest = await crypto.subtle.digest('SHA-256', bytes);
+			return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+		} catch (error) {
+			this.logEvent('keyFingerprint', error, 'error');
+			return null;
+		}
 	}
 };
 

@@ -1,4 +1,4 @@
-// Room key material, owner proof and offline-message crypto (NTAGIO).
+// Room key material, owner proof and offline-message crypto.
 //
 // From the room name + password the browser derives, with PBKDF2:
 //   - rid     : a room identity the server can store (one-way, password never leaves)
@@ -29,7 +29,7 @@ export async function deriveRoomMaterial(room, password) {
 		name: 'PBKDF2',
 		hash: 'SHA-256',
 		iterations: 100000,
-		salt: enc.encode('ntagio-v3|' + room)
+		salt: enc.encode('nfc-room-v4|' + room)
 	}, base, 512));
 	const mailKey = await crypto.subtle.importKey('raw', bits.slice(32, 64), 'AES-GCM', false, ['encrypt', 'decrypt']);
 	return { rid: hex(bits.slice(0, 32)), mailKey };
@@ -53,7 +53,7 @@ export async function openMail(key, blob) {
 // ---- Owner secret: proves "I created this room" to the server -------------
 // One owner secret per browser: it proves "I own this node", so the same phone
 // can create any number of rooms on it.
-function ownerKey() { return 'ntagio_owner_node'; }
+function ownerKey() { return 'nfc_owner_node'; }
 
 export function getOwnerSecret() {
 	try { return localStorage.getItem(ownerKey()) || null; } catch (e) { return null; }
@@ -73,10 +73,10 @@ export function isValidOwnerSecret(s) {
 // offline message back if you rejoin before the other person does.
 export function getDeviceId() {
 	try {
-		let id = localStorage.getItem('ntagio_device');
+		let id = localStorage.getItem('nfc_device');
 		if (!id) {
 			id = hex(crypto.getRandomValues(new Uint8Array(8)));
-			localStorage.setItem('ntagio_device', id);
+			localStorage.setItem('nfc_device', id);
 		}
 		return id;
 	} catch (e) {

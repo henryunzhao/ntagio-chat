@@ -19,8 +19,16 @@ import { THEMES, getCurrentTheme, applyTheme } from './util.theme.js';
 // 导入国际化工具函数
 import { t, setLanguage, getCurrentLanguage, initI18n, getAvailableLanguages } from './util.i18n.js';
 
-// NFC tap-link block (BIANTIE LA geek kit fork)
+// NFC tap-link block
 import { nfcSettingsSectionHtml, bindNfcSettings } from './util.nfc.js';
+
+// Buyer admin panel (branding, tags, reports, kill switch)
+import { adminSectionHtml, bindAdminPanel } from './util.admin.js';
+
+// Message in a bottle: self-contained link, available to everyone, even with
+// no room open. It never contacts the server.
+import { bottleSectionHtml, bindBottleSection } from './util.bottle.js';
+import { tagBottleSectionHtml, bindTagBottleSection } from './util.tagbottle.js';
 import { escapeHTML } from './util.string.js';
 import { showAlert, showConfirm } from './util.dialog.js';
 import {
@@ -132,7 +140,9 @@ function setupSettingsPanel() {
 	// Owner status comes from the server (it checks the owner secret), not from the name typed.
 	const isOwner = !!(activeRoom && activeRoom.isOwner);
 	const idleChoices = [[15, '15'], [30, '30'], [60, '60'], [0, null]];
-	const ttlChoices = [[0, null], [24, '1'], [168, '7'], [720, '30']];
+	// Room lifetime is now a free-form number of hours, so a buyer can pick
+	// "2 days" or "12 hours" instead of being limited to four presets.
+	const ttlHours = Number(activeRoom && activeRoom.ttlHours ? activeRoom.ttlHours : 0);
 	settingsContent.innerHTML = `
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.profile', 'Your profile')}</div>
@@ -245,10 +255,9 @@ function setupSettingsPanel() {
 					<div>${t('settings.room_lifetime', 'Room lifetime')}</div>
 					<div class="settings-item-desc">${t('settings.room_lifetime_desc', 'After everyone has left, the link stops working after this long. You can always get back in.')}</div>
 				</div>
-				<div class="language-selector">
-					<select id="settings-ttl" class="language-select">
-						${ttlChoices.map(([v, n]) => `<option value="${v}" ${Number(activeRoom.ttlHours || 0) === v ? 'selected' : ''}>${n ? t('settings.days', '{n} days').replace('{n}', n).replace(/^1 days/, '1 day') : t('settings.never', 'Never')}</option>`).join('')}
-					</select>
+				<div class="language-selector" style="display:flex;gap:8px;align-items:center">
+					<input type="number" id="settings-ttl" min="0" max="8760" step="1" value="${ttlHours}" style="width:90px;padding:6px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px">
+					<span class="settings-item-desc">${t('settings.hours', 'hours (0 = never)')}</span>
 				</div>
 			</div>
 			<div class="settings-item">
@@ -259,6 +268,33 @@ function setupSettingsPanel() {
 				<button type="button" id="settings-close-room" class="nfc-copy-btn" style="background:#d70015">${t('settings.close_room_btn', 'Close')}</button>
 			</div>
 		</div>` : ''}
+
+		${isOwner ? adminSectionHtml() : ''}
+
+		${bottleSectionHtml()}
+
+		${activeRoom && activeRoom.tag && activeRoom.tag.tagId && activeRoom.tag.tagKey ? tagBottleSectionHtml() : ''}
+
+		<div class="settings-section">
+			<div class="settings-section-title">${t('settings.report', 'Report a problem')}</div>
+			<div class="settings-item">
+				<div class="settings-item-label">
+					<div>${t('settings.report_desc', 'Report this room to the node owner. Only a fixed reason and the time are sent by default.')}</div>
+				</div>
+				<select id="settings-report-reason" class="language-select">
+					<option value="harassment">${t('report.harassment', 'Harassment')}</option>
+					<option value="advertising">${t('report.advertising', 'Advertising')}</option>
+					<option value="illegal">${t('report.illegal', 'Illegal content')}</option>
+					<option value="other">${t('report.other', 'Other')}</option>
+				</select>
+				<label class="settings-item-desc" style="display:flex;gap:8px;align-items:center;margin:10px 0 6px">
+					<input type="checkbox" id="settings-report-attach">
+					${t('report.attach', 'Attach the exact text (optional, stored in clear text)')}
+				</label>
+				<textarea id="settings-report-plain" class="bottle-field" maxlength="500" placeholder="${t('report.plain_placeholder', 'Only fill this if you want the owner to see the exact text.')}"></textarea>
+				<button type="button" id="settings-report" class="nfc-copy-btn" style="background:#8e8e93">${t('settings.report_btn', 'Report')}</button>
+			</div>
+		</div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);
 	const soundCheckbox = $('#settings-sound', settingsContent);
 	const languageSelect = $('#settings-language', settingsContent);
@@ -278,7 +314,11 @@ function setupSettingsPanel() {
 		const ttl = $('#settings-ttl', settingsContent);
 		const closeBtn = $('#settings-close-room', settingsContent);
 		if (noShare) on(noShare, 'change', e => activeRoom.chat.sendOwnerOp('noshare', e.target.checked));
-		if (ttl) on(ttl, 'change', e => activeRoom.chat.sendOwnerOp('ttl', Number(e.target.value)));
+		if (ttl) on(ttl, 'change', e => {
+			const v = Math.max(0, Math.min(8760, Math.round(Number(e.target.value) || 0)));
+			e.target.value = String(v);
+			activeRoom.chat.sendOwnerOp('ttl', v);
+		});
 		if (closeBtn) on(closeBtn, 'click', async () => {
 			const ok = await showConfirm(
 				t('settings.close_room_confirm', 'Close this room for everyone, including you?'),
@@ -291,6 +331,60 @@ function setupSettingsPanel() {
 	// Bind the NFC tap-link copy button
 	// 绑定 NFC 链接复制按钮
 	if (isOwner) bindNfcSettings(settingsContent);
+
+	// Buyer admin panel: only rendered for the owner, and the server re-checks
+	// the owner secret on every request.
+	if (isOwner && activeRoom) {
+		bindAdminPanel(settingsContent, activeRoom.ownerSecret || '');
+	}
+
+	// Bottles need no room and no owner, so this is bound for everyone.
+	bindBottleSection(settingsContent);
+	bindTagBottleSection(settingsContent, activeRoom);
+
+	// Report button: available to everyone, including visitors. It sends only
+	// metadata, never message content.
+	const reportBtn = $('#settings-report', settingsContent);
+	if (reportBtn) {
+		on(reportBtn, 'click', async () => {
+			const rd = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
+			if (!rd || !rd.roomName) {
+				await showAlert(t('settings.report_no_room', 'Open a room first.'));
+				return;
+			}
+			reportBtn.disabled = true;
+			try {
+				const reasonSel = $('#settings-report-reason', settingsContent);
+				const attach = $('#settings-report-attach', settingsContent);
+				const plain = $('#settings-report-plain', settingsContent);
+				const res = await fetch('/api/report', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						room: rd.roomName,
+						reason: reasonSel ? reasonSel.value : 'other',
+						attachPlain: !!(attach && attach.checked),
+						plain: attach && attach.checked && plain ? plain.value : ''
+					})
+				});
+				const data = await res.json().catch(() => null);
+				if (res.ok && data && data.ok) {
+					reportBtn.textContent = t('settings.report_sent', 'Reported');
+				} else if (res.status === 429) {
+					reportBtn.textContent = t('settings.report_wait', 'Already reported — try later');
+				} else {
+					reportBtn.textContent = t('settings.report_failed', 'Could not report');
+				}
+			} catch (e) {
+				reportBtn.textContent = t('settings.report_failed', 'Could not report');
+			} finally {
+				setTimeout(() => {
+					reportBtn.disabled = false;
+					reportBtn.textContent = t('settings.report_btn', 'Report');
+				}, 2500);
+			}
+		});
+	}
 
 	// Display name editor — works for tap-in guests too.
 	const nameInput = $('#settings-display-name', settingsContent);

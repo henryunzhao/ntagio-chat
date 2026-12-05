@@ -4,8 +4,8 @@ A private, end-to-end encrypted chat room that opens when you tap an NFC tag.
 No app, no account for the people you chat with, and no subscription.
 
 **How it works, in one sentence:** you publish one small serverless app to your
-own free Cloudflare account, write the room link onto the NFC tag, and anyone
-who taps that tag lands directly inside your room.
+own free Cloudflare account, write one link onto an NFC tag, and anyone who
+taps that tag lands directly inside your room.
 
 Only **one** person — the tag owner — needs a Cloudflare account. Everyone else
 just taps.
@@ -17,10 +17,11 @@ just taps.
 | You need | Notes |
 |---|---|
 | A computer (Windows / macOS / Linux) | Used once, for setup only |
-| Node.js 18 or newer | Free, from nodejs.org. Only needed during setup |
+| Node.js 18 or newer | Free, from nodejs.org. Only needed when deploying from your computer |
 | A free Cloudflare account | Sign up at dash.cloudflare.com. No card, no paid plan |
+| A GitHub account | Only if you use the one-click Deploy button |
 | An NFC-capable phone | iPhone XS / XR or newer, or any Android phone with NFC |
-| The NFC tag that came with this kit | NTAG215 recommended |
+| An NFC tag | Any rewritable NTAG213 or NTAG215 |
 
 You do **not** need: a domain name, a web host, a subscription, an Apple
 Developer account, or an app from any store.
@@ -28,7 +29,7 @@ Developer account, or an app from any store.
 Messages are live only: both people must keep the room open at the same time to
 exchange messages. Live messages are never stored, and closing the page loses
 the conversation. The one exception is a note left while you are alone (see
-"Owner controls and notes for later").
+"Notes for later").
 
 ---
 
@@ -52,16 +53,27 @@ Anything starting with `v18`, `v20`, `v22` or higher is fine.
 
 ### Easiest: the Deploy button (no Node.js needed)
 
-Use this if you have the link or QR card from the kit.
+**Deploy your own copy.** Fork the project to your GitHub account first, then
+deploy the fork. If you deploy somebody else's repository, you get a node that
+someone else can change.
 
-1. Open the Deploy link and click **Deploy to Cloudflare**.
-2. Sign in to Cloudflare and GitHub, and click **Authorize** when asked.
-3. Leave every field on the setup screen as it is and click **Deploy**.
-4. When it finishes, open the `*.workers.dev` address it shows. That is your
-   chat node. Skip ahead to step 3.
+1. Fork the repository on GitHub.
+2. Open the setup page that came with the kit, or the README of your fork, and
+   click **Deploy to Cloudflare**.
+3. Sign in to Cloudflare and GitHub, and click **Authorize** when asked.
+4. Leave every field on the setup screen as it is and click **Deploy**.
+5. When it finishes, Cloudflare shows a `*.workers.dev` address. That is your
+   chat node.
 
 If Cloudflare asks you to choose a `workers.dev` name (new accounts only), pick
 any name and continue.
+
+> If you deploy with the Deploy button or by hand rather than with `deploy.cmd`,
+> you must set a `CLAIM_TOKEN` variable yourself and then paste that token into
+> the claim field shown on your new node. Without it the node refuses to be
+> claimed, which stops a stranger taking over a freshly published node. The
+> token is redeemed once and exchanged for a random owner key. See "If you
+> deployed by hand" below.
 
 ### Alternative: deploy from your computer
 
@@ -76,8 +88,8 @@ Avoid a path with unusual characters.
 npm install && npm run build && npx wrangler deploy
 ```
 
-The script does four things: finds Node.js → installs dependencies → builds the
-web app → publishes it to Cloudflare.
+The script does five things: finds Node.js → installs dependencies → builds the
+web app → generates a one-time owner token → publishes it to Cloudflare.
 
 The first run opens a browser and asks you to log in to Cloudflare and click
 **Allow**. This is Cloudflare's normal authorization step; it grants Wrangler
@@ -93,73 +105,138 @@ When it finishes you will see:
 
 ```
 YOUR NODE IS LIVE
-https://ntagio-chat.your-subdomain.workers.dev
+https://your-node.your-subdomain.workers.dev
+
+STEP 1 - open this link once to make the node yours:
+https://your-node.your-subdomain.workers.dev/#claim=xxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
-That URL is also saved to `deployed-url.txt`. Keep it — it is your chat node.
+The address is saved to `deployed-url.txt`, the claim link to `claim-link.txt`,
+and the raw token to `claim-token.txt`.
 
 > If the last line says the URL could not be read, open
 > <https://dash.cloudflare.com> → **Workers and Pages** and copy the address
-> from there.
+> from there. Your claim token is still in `claim-token.txt`.
 
 ---
 
-## 3. Create your room
+## 3. Claim the node (do this immediately)
 
-Open the URL from step 2 in a browser. Fill in the login form:
+Open the **claim link** the deployer printed. It is opened automatically at the
+end of `deploy.cmd`; otherwise open `claim-link.txt`.
 
-- **Your name** — what the other person will see, up to 15 characters
-- **Room name** — the room identifier, up to 15 characters
-- **Password** — up to 15 characters, **at least 8 recommended** (8 or more is also what notes for later need; the Random button picks a strong one)
+Until you do this, **nobody can claim the node** — not even a stranger who
+guesses the address. Claiming redeems the token: the server generates a fresh
+random owner key and gives it to this browser once. The token itself stops
+working and is no longer a valid owner credential.
 
-Click to join. You are now inside an empty room, waiting for someone.
+**Back up the owner key** from Settings → Node administration → Backup on the
+device you claimed from. It is the only way back in if you lose that browser.
+`claim-token.txt` no longer works after the exchange.
 
-Write both the room name and the password down somewhere safe. There is no
-password reset: the password is never stored anywhere, it only derives the
-encryption key. Forget it and the room is gone — create a new one.
+### If you deployed by hand
 
-**Choose the password properly.** It is the only thing standing between a
-stranger and your conversation, and it is short by design. Use random
-characters, not `1234` or a birthday. Example: `K7mq2Zt`.
-
----
-
-## 4. Copy the link that goes on the tag
-
-Inside the app, open **Settings** and scroll to **NFC Tap Link**.
-
-It shows the exact URL for your current room, for example:
+`deploy.cmd` does this for you. If you ran `npx wrangler deploy` yourself, set
+the variable first:
 
 ```
-https://ntagio-chat.your-subdomain.workers.dev/#room=myroom&pwd=K7mq2Zt
+npx wrangler deploy --var "CLAIM_TOKEN=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')"
 ```
 
-Click **Copy**. Underneath it you will see a character count and whether it fits
-an NTAG213 (144 bytes) or needs an NTAG215 (504 bytes).
-
-**Why the link looks like that:** everything after `#` stays inside the browser.
-`room` and `pwd` are never sent to the server, so your password cannot leak from
-the node — this is what keeps the chat zero-knowledge. Do not move those values
-into a `?query=`, which *would* be sent.
-
-If you would rather not carry the password on the tag, delete `&pwd=...` and
-share the password in person. Then the tag only carries the room name, and
-tapping alone is not enough to get in.
+then open `https://<your-node>/#claim=<that token>` once. Alternatively set
+`ALLOW_UNCLAIMED=1` to fall back to "the first visitor becomes the owner" —
+only do that on a node nobody else can reach.
 
 ---
 
-## 5. Write the tag
+## 4. Make it yours
 
-Install **NFC Tools** (free, iOS and Android) — or any app that writes NDEF
-records.
+Open **Settings → Node administration**. This panel only appears on the device
+that claimed the node (or on a device that opened an owner link).
+
+Fill in **Your brand**:
+
+| Field | What it changes |
+|---|---|
+| Product name | The title, the login heading and the share text |
+| Tagline | The line under the heading |
+| Footer text | The footer. Leave empty to hide it completely |
+| Contact email | Where abuse reports and questions go |
+| Privacy policy URL | Linked from the app |
+| Terms URL | Linked from the app |
+
+Changes apply immediately. You do **not** redeploy, and nothing written on a
+tag has to change.
+
+The same panel shows the node's **security key fingerprint**. Browsers remember
+it and refuse to connect if it ever changes, so nobody can quietly swap your
+node for a copy. If a genuine redeploy changes it, use **Trust this node again
+on this device** on each device you own.
+
+### Back up the owner file first
+
+**Owner backup** lets you download the master seed and owner secret as one
+encrypted JSON file. Choose a passphrase of at least 8 characters and store the
+file away from the device. The seed rebuilds every sticker link; without it you
+must rewrite all stickers. Use **Restore from backup** after a new phone or a
+cleared browser.
+
+---
+
+## 5. Create a tag and write it once
+
+In **Settings → Node administration → NFC tags**, click **Create a tag**.
+
+You get a link. The server never sees the secret half of it, but your browser
+can rebuild it at any time from the master seed — even after a new phone or a
+cleared browser, as long as you restored your encrypted owner backup.
+
+```
+https://your-node.your-subdomain.workers.dev/#t=AbCdEf12&k=xxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+### Write it
+
+**On Android in Chrome:** tap **Write to tag** in the app and hold the phone
+against the tag. No other app is needed.
+
+**Otherwise:** install **NFC Tools** (free, iOS and Android) — or any app that
+writes NDEF records.
 
 1. Open NFC Tools → **Write** → **Add a record** → **URL / URI**
-2. Paste the link from step 4
+2. Paste the link
 3. Tap **Write**, then hold the phone against the tag until it confirms
 4. Read the tag back with **Other → Read** to verify the URL is correct
 
+There is also a **Show QR code** button, which is useful for a poster or a
+counter where a tag is not practical.
+
 Test it before you trust it: lock the phone, wake the screen, and tap the tag
 against the **top edge** of the phone.
+
+### Why you never have to rewrite it
+
+The link carries a public tag id plus a secret tag key. The room name and
+password are **derived in the browser** from that key and a day index the
+server supplies. So:
+
+- everyone who taps the tag on the same day lands in the same room;
+- the next day is a fresh room, automatically;
+- the server never sees the tag key, the room name, or the password.
+
+Per tag you choose:
+
+| Setting | Meaning |
+|---|---|
+| **New room every day** | The default. A fresh room each day |
+| **New room every week** | A fresh room every 7 days |
+| **One room, never rotates** | Classic behaviour: one permanent room |
+| **How many days a room stays open** | `1` = today's room only. `0` = rooms never expire |
+| **Turn off / Turn on** | Disable a tag without deleting it. Written links stop working while it is off |
+| **Delete** | Remove the tag for good. Already-written links stop working |
+
+The day boundary follows your own timezone and can be shifted with a rollover
+hour, so a room does not split in the middle of your working day.
 
 ### Tag rules that decide whether this feels like magic or like a broken product
 
@@ -172,20 +249,90 @@ against the **top edge** of the phone.
 
 ---
 
-## 6. How a second person joins
+## 5a. Table bottle and opening hours
 
-Send them the same link — or simply let them tap the same tag. They open it in
-their phone's browser, the room fills in automatically, and the chat opens.
+Guests see **Settings → Table bottle** when they arrive through a tag. The
+note is encrypted on their device with the tag key; your Worker stores only
+ciphertext, for at most 72 hours. You can read and delete notes from a browser
+that has the tag key. The Worker and Cloudflare cannot read them, so there is
+no automatic keyword filtering — use the four controls in the admin panel
+(delete one, ban a device hash, pause this table, disable this tag) and opt-in
+reports.
 
-Both phones must be on the **same node** (the same `workers.dev` URL). A link
-posted on social media works too: whoever holds it can enter, which is exactly
-why the password must be strong.
-
-Nothing is installed on their phone and they never see a Cloudflare page.
+In a tag row you can set **opening and closing times** in your local timezone.
+Leave both blank for 24/7. Outside those hours a tap shows a clear message
+instead of opening the room. Hotels and 24-hour venues should leave it blank.
+Resetting a link increments its version and invalidates the printed sticker;
+you must rewrite it.
 
 ---
 
-## 7. Optional: lock the tag against rewriting
+## 6. How a second person joins
+
+They tap the same tag. The room fills in automatically and the chat opens.
+
+Both phones must be on the **same node** (the same `workers.dev` URL). Nothing
+is installed on their phone and they never see a Cloudflare page.
+
+---
+
+## 6a. Message in a bottle (crosses buyer nodes)
+
+A bottle is a note packed into a link instead of a server:
+
+```
+https://your-node.your-subdomain.workers.dev/#b=b1.xxxxxxxx
+```
+
+Everything after `#` stays in the browser and is **never sent to any server**,
+so it never appears in anyone's logs. Because every buyer runs the same build,
+a bottle written on one node opens on any other node. The "sea" is wherever you
+share links — a group chat, a forum, a Discord channel, a QR code on a poster.
+
+**To throw one:** open **Settings → Message in a bottle → Write a bottle**,
+write up to 500 characters (add your name if you like), and tap **Throw into
+the sea**. Share the link that appears. On a phone, **Share the link** opens the
+system share sheet; on a desktop it copies to the clipboard.
+
+**To pick one up:** just open the link. The bottle appears immediately — no
+room, no login, no app. You can add a line and throw it back, so a bottle grows
+as it travels, or write your own. The last 20 bottles you opened are saved on
+your device only and can be re-opened from the same settings block.
+
+**Bottles are public.** The text is inside the link, so anyone who has the link
+can read it. The app says this plainly. Never put secrets in a bottle. There is
+no moderation service and no way to recall a link once it has been shared.
+
+---
+
+## 7. Classic rooms (no tag)
+
+You can still create a room by hand from the login form: a room name and a
+password of up to 15 characters each. Open **Settings → NFC Tap Link** to copy a
+classic link:
+
+```
+https://your-node.your-subdomain.workers.dev/#room=myroom&pwd=K7mq2Zt
+```
+
+**Why the link looks like that:** everything after `#` stays inside the browser.
+`room` and `pwd` are never sent to the server, so your password cannot leak from
+the node. Do not move those values into a `?query=`, which *would* be sent.
+
+For a classic room, **the password is the only thing between a stranger and
+your conversation**, and it is short by design. Use random characters, not
+`1234` or a birthday. A tag-derived room does not have this problem: its
+password is a 256-bit value derived from the tag key.
+
+**Changing a display name:** a tag link can omit `name`, in which case each
+visitor joins as a randomly generated `Guest_XXXX`. After entering the room,
+open **Settings → Your profile → Display name**, enter the name you want and
+tap **Save**. Everyone already in the room sees the new name immediately —
+there is no need to reconnect or re-tap the tag.
+
+---
+
+## 8. Optional: lock the tag against rewriting
 
 NTAG21x tags support a 32-bit password (`PWD`) and a `PACK` byte. Enable it with
 a proper writer (NFC Tools' Pro features, or NXP's TagWriter) so a passer-by
@@ -200,19 +347,16 @@ Be aware of what this does and does not buy you:
 
 ---
 
-## 8. Optional: restrict the node to your rooms
-
-If you ever share the node URL publicly, set an allow-list so unknown rooms
-cannot use your node.
+## 9. Optional: alerts and restrictions
 
 In <https://dash.cloudflare.com> → Workers and Pages → your worker →
 **Settings → Variables**, add:
 
 | Name | Value | Effect |
 |---|---|---|
-| `ALLOWED_ROOMS` | `myroom,work` | Comma-separated room names. Anything else is refused and disconnected |
+| `ALLOWED_ROOMS` | `myroom,work` | Comma-separated room names. Anything else is refused and disconnected. Tag-derived rooms are not affected |
 | `NOTIFY_WEBHOOK_URL` | `https://api.day.app/your-key` | POSTs when someone joins any room, at most once per room every 10 minutes. Contains only the first 8 characters of the room hash — never the password, never a message |
-| `MODE` | `chat` | Keep this as `chat`. `drop` is reserved for a future product and is disabled in this build |
+| `REPORT_WEBHOOK_URL` | `https://...` | POSTs when a visitor reports a room. Carries the room hash, a coarse caller hash and a timestamp — never message content |
 
 Redeploy or wait for the worker to pick up the new variables.
 
@@ -225,35 +369,33 @@ for example a customer at the front desk while you are briefly away:
   every 10 minutes**. A page refresh, a second visitor, and your own return
   during that window do not send another alert.
 - The body is `{"content":"Someone tapped your NFC tag and joined room #a1b2c3d4"}`.
-  It carries only the first 8 characters of the room hash — never the room
-  name, the password, or any chat message.
 - The example value is [Bark](https://bark.day.app/) for iPhone. DingTalk,
   WeCom and Telegram expect a different JSON shape, so use a small forwarder
   if you prefer those.
-- Because the room name and password live after `#` in the link and are never
-  sent to the server, the alert cannot contain a ready-made join link.
 
-**To rejoin quickly as the owner**, open **Settings -> NFC Tap Link -> Owner
-link -> Copy** and save that link in your phone's bookmarks or notes. It looks
-like this:
+---
 
-```
-https://your-node.workers.dev/#room=yourroom&pwd=yourpass&name=Henry&owner=...
-```
+## 10. What you are responsible for
 
-The `owner=` part is your private proof of ownership. Adding `&name=Owner` or
-`&owner=1` by hand does **not** make anyone an owner. Only the owner sees the
-**NFC Tap Link** and **Room controls** sections in Settings; visitors get
-Profile, Notifications, Privacy, Language and Theme.
+Once deployed, the node runs on your account and under your name. Whoever
+operates a service is the one who answers for how it is used.
 
-When the alert arrives, open that bookmark and you enter the same room as the
-owner instead of as a guest.
+- Publish your own **terms**, **privacy policy** and a **contact address** in
+  the admin panel. Visitors see them in the app.
+- Decide who may use the node and what for, and write it down. Starter
+  templates are in [`docs/ACCEPTABLE-USE.md`](docs/ACCEPTABLE-USE.md) and
+  [`docs/PRIVACY-POLICY.md`](docs/PRIVACY-POLICY.md) — **adapt them, do not
+  ship them unchanged.**
+- Visitors can report a room from **Settings → Report a problem**. A report
+  carries only the room hash, the time and a coarse caller hash. The node
+  cannot read messages, so a report cannot contain any.
+- If something goes wrong, **Emergency shut-off** in the admin panel
+  disconnects everyone at once and refuses new connections until you turn it
+  back on.
 
-**Changing a display name**: a tag link can omit `name`, in which case each
-visitor joins as a randomly generated `Guest_XXXX`. After entering the room,
-open **Settings → Your profile → Display name**, enter the name you want and
-tap **Save**. Everyone already in the room sees the new name immediately —
-there is no need to reconnect or re-tap the tag.
+> Nothing here is legal advice. The laws that apply to you depend on where you
+> and your visitors are. If you are running this for customers or the public,
+> ask a lawyer what you need.
 
 ---
 
@@ -265,74 +407,71 @@ there is no need to reconnect or re-tap the tag.
 | It says a `workers.dev` subdomain is needed | One-time setup: dashboard → Workers and Pages → Set up a subdomain, then run it again |
 | You redeployed and your variables vanished | Check that `keep_vars = true` is still in `wrangler.toml`. Re-add the variables in the dashboard |
 | Deploy stops with a login error | Run `deploy.cmd` again and complete the browser login. Nothing is half-written |
-| Deploy succeeds but no URL is printed | Copy the address manually from the Cloudflare dashboard |
+| Deploy succeeds but no URL is printed | Copy the address manually from the Cloudflare dashboard. Your token is still in `claim-token.txt` |
+| "This node cannot be claimed" | No `CLAIM_TOKEN` is set and `ALLOW_UNCLAIMED` is not `1`. Deploy again with the variable, or set it in the dashboard and open the claim link |
 | Tapping the tag does nothing | NFC is off, the screen is asleep, a thick case is in the way, or the tag holds no URI record |
-| The page opens but shows the login form with empty fields | The tag was written without `#room=...`, or the app was updated and the tag is stale. Re-copy the link from Settings |
-| The room loads but is empty | The other person has not tapped yet, or they are on a different node URL |
-| The other person cannot get in | Room name or password typo — both are case-sensitive |
-| "This node does not allow that room" | The node has an allow-list (`ALLOWED_ROOMS`) and the tag's room is not on it. Fix the room name on the tag or add it to the list |
-| No tap alert arrived | `NOTIFY_WEBHOOK_URL` is unset, the webhook service rejected the POST, or the same room was already alerted within the last 10 minutes |
+| "This tag is not registered on this node" | The tag id is unknown to this node, or the tag was deleted. Create a new tag and rewrite |
+| "This tag has been switched off" | The tag is disabled in the admin panel. Turn it back on |
+| "This tag link has expired" | The room is older than the validity you set. Tap again, or raise the number of days on that tag |
+| "This node has been switched off" | The owner used the emergency shut-off. Turn it back on in the admin panel |
+| "The node security key changed" | The node's key differs from the one this browser remembers. If you are the owner and just redeployed, accept the new key in the admin panel. If you are not, do not continue |
+| "This node does not allow that room" | The node has an allow-list (`ALLOWED_ROOMS`) and the room is not on it |
 | "This tag link is not valid" | The room name or password on the tag is longer than 15 characters. Shorten it and rewrite the tag |
-| "Could not join — check the link on your tag" | The link on the tag is truncated. Rewrite it, or shorten the room name |
+| "Could not join — check the link on your tag" | The link on the tag is truncated. Rewrite it |
+| The room loads but is empty | The other person has not tapped yet, or they are on a different node URL |
 | Someone joined but messages never arrive | One side is on a network that blocks WebSockets (rare corporate Wi-Fi). Try mobile data |
+| No tap alert arrived | `NOTIFY_WEBHOOK_URL` is unset, the webhook service rejected the POST, or the same room was already alerted within the last 10 minutes |
 
 ---
 
 ## What the server can and cannot see
 
-- **Cannot see:** message contents, the room password, or even the room name in
-  readable form. The room travels as a SHA-256 hash.
+- **Cannot see:** message contents, the room password, the tag key, or even the
+  room name in readable form. The room travels as a SHA-256 hash.
 - **Can see:** that some client connected, how many clients are in a room
   (as hashes), and rough message timing and size.
-- **Does store:** nothing persistent. A Durable Object holds the room in memory
-  while people are connected.
+- **Does store:** room settings, the tag registry, your branding, abuse reports
+  (a fixed reason plus optional text attached by the reporter), encrypted notes
+  left for later, and encrypted table bottles for up to 72 hours. Live chat
+  messages are never stored.
+- **Owner can read:** table bottles in their own browser, because the owner
+  holds the tag key. Do not describe this product as invisible to the owner.
 
 The shared key is derived from an ECDH exchange **combined with** your room
 password. Even if the server tried to substitute keys in the middle, it does
-not know the password and cannot derive the final key. That is why the password
-belongs on the tag and not on the server.
+not know the password and cannot derive the final key.
+
+All messages use **ChaCha20-Poly1305 (RFC 8439) authenticated encryption** with
+a fresh nonce per message. A packet that has been altered in transit, or that
+was not produced with the right key, is dropped rather than processed.
 
 ---
 
-## Credits and license
-
-Built on **NodeCrypt** by shuaiplus — <https://github.com/shuaiplus/nodecrypt>,
-ISC license. This kit adds the NFC tap-link layer, a one-click deploy script and
-the packaging around it. The upstream license and attribution are kept in
-`LICENSE`.
-
-Nothing here is a promise of anonymity. It is a small, honest, self-hosted
-private channel that costs nothing to run and needs no app to use.
-
-
 ## Owner controls and notes for later
 
-**Strangers cannot create rooms.** A fresh node belongs to the first person who
-creates a room on it, so open your new site and create your room right after
-deploying. From then on only your phone (or your owner link) can create rooms.
-Someone who finds the web address can open the page, but gets "This tag is not
-set up on this node". Guests who tap your tag go straight in.
+**Strangers cannot create rooms.** A fresh node cannot be claimed without the
+one-time token, and after that only your device (or an owner link) can create
+rooms. Someone who finds the web address can open the page, but gets "This tag
+is not set up on this node". Guests who tap your tag go straight in.
 
-**Who is the owner?** The server checks a secret kept on your phone, so a name
-like "Owner" gives nothing. Open
-**Settings -> NFC Tap Link -> Owner link** and copy it to restore owner powers
-on another phone. Keep that link private. Opening your own tag on the same
-phone also keeps you the owner.
+**Who is the owner?** The server checks a secret kept on your device, so a name
+like "Owner" gives nothing. To restore owner powers on another device, copy the
+**Owner link** from **Settings → NFC Tap Link**. Keep that link private.
+Opening your own tag on the same device also keeps you the owner.
 
 **Room controls (Settings, owner only)**
 
 | Control | What it does |
 |---|---|
 | Block members from sharing | Hides the Share button for everyone else. Anyone who already has the link can still use it. |
-| Room lifetime | After everyone has left, the link stops working after 1, 7 or 30 days (default: never). You can always get back in. |
+| Room lifetime | Any number of hours from 0 to 8760 (default: 0, never). After everyone has left, the link stops working once the time is up. You can always get back in. |
 | Close room | Disconnects everyone now. The link stays closed until you open the room again. |
 
-A link cannot be taken back from someone who has already seen the password. To
-cut someone off for good, close the room and write a new room name and password
-to your tag.
+A link cannot be taken back from someone who has already seen it. To cut someone
+off for good, delete the tag (or turn it off) and create a new one.
 
 **Auto sign-out.** Everyone can pick 15, 30 or 60 minutes (default 30) in
-Settings -> Privacy. After that long with no activity the app leaves every room
+Settings → Privacy. After that long with no activity the app leaves every room
 and clears the chat from memory.
 
 **Notes for later.** If you are alone in a room, a text message you send is
@@ -342,8 +481,19 @@ deletes it straight away. It needs a room password of at least 8 characters.
 Photos and files are live only. The server can see that a note exists and how
 big it is, not what it says.
 
-**Lost your owner link?** In the Cloudflare dashboard open your Worker ->
-Settings -> Variables and add `RESET_OWNER` with any new value (change it again
-to reset again). Tags you already wrote keep working. Then create a room on the
-site and you are the owner again. Do this soon, because until you do, whoever
-creates a room first becomes the owner.
+**Lost your owner link and your claim token?** In the Cloudflare dashboard open
+your Worker → Settings → Variables and add `RESET_OWNER` with any new value
+(change it again to reset again). Tags you already wrote keep working. Then
+create a room on the site and you are the owner again.
+
+---
+
+## Credits and license
+
+Built on **NodeCrypt** — <https://github.com/shuaiplus/nodecrypt>, ISC license.
+This kit adds the NFC tap-link layer, stable rotating tag links, the buyer
+admin panel, message in a bottle, the deploy script and the packaging around it.
+The upstream license and attribution are kept in `LICENSE`.
+
+Nothing here is a promise of anonymity. It is a small, honest, self-hosted
+private channel that costs nothing to run and needs no app to use.

@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Set up your NTAGIO node — one-tap private chat</title>
+<title>Set up your private chat node — one-tap encrypted chat</title>
 <meta name="description" content="Deploy a private, end-to-end encrypted NFC chat room to your own free Cloudflare account in about five minutes.">
+<meta name="robots" content="noindex">
+
 <style>
   :root {
     --bg: #fafafd;
@@ -371,14 +373,22 @@
 </head>
 <body>
 
+<!--
+  This page is a template. Edit site/config.js before publishing it:
+    productName   the name shown in the header and title
+    deployRepo    your own GitHub fork, as "user/repo"
+    portableUrl   where you host your copy of the Windows deployer
+    contactEmail  where people can reach you about this node
+  Until deployRepo is set, the Deploy button stays disabled on purpose.
+-->
+
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none"><path d="M6 8.5a8 8 0 0 1 0 7M9.5 6a12 12 0 0 1 0 12M13 3.5a16 16 0 0 1 0 17" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.8" fill="currentColor"/></svg>
       </span>
-      <span class="brand-name">NTAGIO</span>
-      <span class="brand-by">by BIANTIE LA</span>
+      <span class="brand-name" data-config="productName">Your Chat</span>
     </a>
     <div class="topbar-right">
       <span class="status-pill"><span class="status-dot"></span>Free tier · No card needed</span>
@@ -402,7 +412,7 @@
     <h1>Your private chat,<br><em>one tap away.</em></h1>
     <p class="lede">Deploy a personal, end-to-end encrypted room to your own free Cloudflare account. No server to manage, no monthly bill &mdash; about five minutes of work.</p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/henryunzhao/ntagio-chat" rel="noopener">
+      <a class="btn btn-primary" data-deploy href="#guide">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h15m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Deploy to Cloudflare
       </a>
@@ -424,7 +434,7 @@
   <div class="prereqs">
     <div class="prereq">
       <div class="prereq-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6"/><path d="M10 7h4m-4 4h4m-4 4h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
-      <div><strong>A GitHub account</strong><span>Free. Hosts a copy of the code for one-click deploy.</span></div>
+      <div><strong>A GitHub account</strong><span>Free. Hosts your own copy of the code for one-click deploy.</span></div>
     </div>
     <div class="prereq">
       <div class="prereq-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 17.5h11a3.5 3.5 0 0 0 .2-7 5.5 5.5 0 0 0-10.5-1.2A4.2 4.2 0 0 0 6.5 17.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
@@ -439,40 +449,41 @@
   <section class="steps" id="guide">
     <div class="section-head">
       <div class="kicker">Setup guide</div>
-      <h2>Three steps. About five minutes.</h2>
-      <p>Everything runs on infrastructure you own. We never see your room, your password, or your messages.</p>
+      <h2>Four steps. About five minutes.</h2>
+      <p>Everything runs on infrastructure you own, under your own name. Nobody else can see your room, your password, or your messages.</p>
     </div>
 
     <article class="step">
       <div class="rail"><div class="step-num">01</div></div>
       <div class="step-card">
         <div class="step-title"><h3>Deploy your node</h3><span class="time-tag">~ 2 min</span></div>
-        <p>Click below, then connect a <strong>free GitHub account</strong> (it hosts the code) and a <strong>free Cloudflare account</strong> (it runs the app). No credit card, no paid plan.</p>
+        <p>Deploy from <strong>your own copy</strong> of the code, not from anyone else&rsquo;s repository. Fork the project to your GitHub account first, then deploy your fork. That way the node belongs to your account and nobody but you can change what it runs.</p>
         <div class="cta-row">
-          <a class="btn btn-dark" href="https://deploy.workers.cloudflare.com/?url=https://github.com/henryunzhao/ntagio-chat" rel="noopener">
+          <a class="btn btn-dark" data-deploy href="#guide">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15.5 16.5h-9a4.5 4.5 0 0 1-.4-8.98 6 6 0 0 1 11.6-1.27A4 4 0 0 1 17 14.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13.5l2.2 2.2L16 10.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Deploy to Cloudflare
           </a>
         </div>
+        <p class="muted" data-deploy-note style="font-size:13px;color:var(--ink-3);margin:12px 0 0;"></p>
         <div class="code-strip">
           <div class="code-item"><span class="lbl">Build</span><code>npm run build</code></div>
           <div class="code-item"><span class="lbl">Deploy</span><code>npx wrangler deploy</code></div>
         </div>
-        <p class="muted" style="font-size:13px;color:var(--ink-3);margin:12px 0 0;">These two values are filled in and run by Cloudflare itself &mdash; you do not type or execute them. Just leave them as shown; the repo already handles the variables.</p>
+        <p class="muted" style="font-size:13px;color:var(--ink-3);margin:12px 0 0;">These two values are filled in and run by Cloudflare itself &mdash; you do not type or execute them. Just leave them as shown.</p>
         <div class="divider-line"></div>
         <div class="cta-row" style="margin-top:16px;">
-          <a class="btn btn-outline" href="https://github.com/henryunzhao/ntagio-chat/releases/download/v3.1/ntagio-portable-win.zip" rel="noopener">
+          <a class="btn btn-outline" data-portable href="#guide">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 17.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Windows portable deployer
           </a>
-          <span style="font-size:12.5px;color:var(--ink-3);">ntagio-portable-win.zip &middot; no install needed</span>
+          <span style="font-size:12.5px;color:var(--ink-3);">no install needed</span>
         </div>
         <p style="font-size:13px;color:var(--ink-3);margin:0;">Prefer not to connect GitHub? Unzip the portable build, double-click <code>deploy.cmd</code> and follow the prompts. Node is bundled. On macOS or Linux, use the Deploy button above.</p>
         <details>
           <summary>Brand-new Cloudflare account?</summary>
           <div class="detail-body">
-            <p>Cloudflare asks every account to choose a <code>workers.dev</code> subdomain once, before the first publish. If deployment stops with a subdomain message: open the Cloudflare dashboard &rarr; <strong>Workers and Pages &rarr; Set up a subdomain</strong>, pick any free name, then open your existing <strong>ntagio-chat</strong> project and click <strong>Retry deployment</strong>.</p>
-            <p>Do <strong>not</strong> press the Deploy to Cloudflare button again &mdash; that creates a second repository (for example ntagio-chat-2).</p>
+            <p>Cloudflare asks every account to choose a <code>workers.dev</code> subdomain once, before the first publish. If deployment stops with a subdomain message: open the Cloudflare dashboard &rarr; <strong>Workers and Pages &rarr; Set up a subdomain</strong>, pick any free name, then open your existing project and click <strong>Retry deployment</strong>.</p>
+            <p>Do <strong>not</strong> press the Deploy to Cloudflare button again &mdash; that creates a second repository.</p>
           </div>
         </details>
       </div>
@@ -481,31 +492,37 @@
     <article class="step">
       <div class="rail"><div class="step-num">02</div></div>
       <div class="step-card">
-        <div class="step-title"><h3>Create your room &amp; copy the link</h3><span class="time-tag">~ 1 min</span></div>
+        <div class="step-title"><h3>Claim the node, then make it yours</h3><span class="time-tag">~ 1 min</span></div>
         <ul class="check-list">
-          <li>Open the new <code>*.workers.dev</code> URL shown after deployment.</li>
-          <li>Enter your name, a room name and a password, then join. Do this right after deploying: the first room you create makes you the owner of your node, and from then on strangers cannot create rooms on it.</li>
-          <li>Open <strong>Settings &rarr; NFC Tap Link</strong> and click <strong>Copy</strong>. The panel tells you whether the link fits an NTAG213 or needs an NTAG215.</li>
+          <li><strong>Windows portable deployer:</strong> it generates a claim token, opens the claim link and saves it as <code>claim-link.txt</code>. Open it once.</li>
+          <li><strong>Deploy to Cloudflare button:</strong> it asks you for <code>CLAIM_TOKEN</code> during deployment. Generate a random value (for example <code>openssl rand -hex 32</code>), keep a copy, then paste it into the claim field shown on your new node. It does <em>not</em> create <code>claim-link.txt</code>.</li>
+          <li>Until you claim it, <strong>nobody can take the node over</strong> &mdash; not even a stranger who guesses the address. Claiming exchanges the token for a fresh random owner key, saved in this browser.</li>
+          <li>Open <strong>Settings &rarr; Node administration</strong> and fill in your own product name, tagline, footer and contact address. The change applies immediately &mdash; no redeploy, and nothing written on a tag has to change.</li>
         </ul>
         <div class="callout">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <div><strong>Live chat, plus notes for later.</strong> Messages reach people who are in the room at the same time, and nothing is kept as history. If you are alone, a text note you send is left for the next person to join: it is encrypted in your browser, kept for up to 7 days, and deleted as soon as they read it. This needs a room password of 8 or more characters.</div>
+          <div><strong>Download the encrypted owner backup</strong> from Settings → Node administration → Owner backup. The claim token is redeemed once; the backup is the way back if you lose the device you claimed from.</div>
         </div>
-        <p style="font-size:13px;color:var(--ink-3);margin:14px 0 0;">Your room and password sit after the <code>#</code> in the link, so they stay inside the browser and are never sent to a server. Keep the password safe &mdash; there is no reset.</p>
+        <p style="font-size:13px;color:var(--ink-3);margin:14px 0 0;">The same panel shows the node&rsquo;s security key fingerprint. Browsers remember it and refuse to connect if it changes, so nobody can quietly swap your node for a copy. After a genuine redeploy, use <strong>Trust this node again on this device</strong> on each device you own. The key no longer rotates automatically.</p>
       </div>
     </article>
 
     <article class="step">
       <div class="rail"><div class="step-num">03</div></div>
       <div class="step-card">
-        <div class="step-title"><h3>Write your tag</h3><span class="time-tag">~ 2 min</span></div>
+        <div class="step-title"><h3>Create a tag and write it once</h3><span class="time-tag">~ 2 min</span></div>
         <ul class="check-list">
-          <li>Install the free <strong>NFC Tools</strong> app on iOS or Android.</li>
-          <li>Choose <strong>Write &rarr; Add a record &rarr; URL / URI</strong>, paste the link, then hold the phone against the tag.</li>
+          <li>In <strong>Settings &rarr; Node administration &rarr; NFC tags</strong>, click <strong>Create a tag</strong>. You get one link &mdash; copy it straight away, because it is shown only once.</li>
+          <li>On Android in Chrome you can tap <strong>Write to tag</strong> in the app and hold the phone against the tag. No other app is needed.</li>
+          <li>Otherwise install the free <strong>NFC Tools</strong> app, choose <strong>Write &rarr; Add a record &rarr; URL / URI</strong>, paste the link and hold the phone against the tag.</li>
           <li>On iPhone, tap the <strong>top edge near the camera</strong> &mdash; that is where the NFC antenna sits. On Android, use the centre of the back.</li>
           <li>Read the tag back to confirm, then lock the phone and tap once to test.</li>
         </ul>
-        <p style="font-size:13px;color:var(--ink-3);margin:0 0 4px;">Keep the tag <strong>unlocked and rewritable</strong> so you can update the link later.</p>
+        <div class="callout">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <div><strong>The link never changes, but the room behind it can.</strong> Everyone who taps the tag on the same day lands in the same room. The next day is a fresh room. How many days a room stays open is a setting on the tag &mdash; set it to 1 for &ldquo;today only&rdquo;, or 0 to keep rooms forever.</div>
+        </div>
+        <p style="font-size:13px;color:var(--ink-3);margin:14px 0 0;">Because the room rotates by itself, you never have to rewrite the tag. The tag key never leaves the phone that reads it, so the server cannot derive the room or its password.</p>
         <details>
           <summary>Something went wrong?</summary>
           <div class="detail-body">
@@ -513,20 +530,39 @@
               <li><strong>White screen or login loop:</strong> you are in an in-app browser. Reopen this page in Safari or Chrome and start again.</li>
               <li><strong>Build failed:</strong> confirm the build command is <code>npm run build</code>, then retry. A failed build publishes nothing, so simply run it again.</li>
               <li><strong>Tapping the tag does nothing:</strong> enable NFC, keep the screen awake, remove thick metal cases, and confirm the tag holds a URL / URI record.</li>
-              <li><strong>Link truncated on the tag:</strong> shorten the room name or use an NTAG215, then rewrite.</li>
-              <li><strong>Still opens the NTAGIO setup page:</strong> the tag holds the factory link. Overwrite it with your personal <code>*.workers.dev/#room=...&amp;pwd=...</code> link and read it back.</li>
+              <li><strong>Link truncated on the tag:</strong> use an NTAG215, or shorten the domain the node is published on.</li>
+              <li><strong>Still opens this setup page:</strong> the tag still holds the old link. Overwrite it with your own tag link and read it back.</li>
+              <li><strong>&ldquo;This tag link has expired&rdquo;:</strong> the room behind the tag is older than the validity you set. Tap again, or raise the number of days in the tag settings.</li>
             </ul>
           </div>
         </details>
       </div>
     </article>
+
+    <article class="step">
+      <div class="rail"><div class="step-num">04</div></div>
+      <div class="step-card">
+        <div class="step-title"><h3>Know what you are responsible for</h3><span class="time-tag">~ 1 min</span></div>
+        <p>Once deployed, this node runs on your account and under your name. Whoever operates a service is the one who answers for how it is used, so take a moment to decide the rules for yours.</p>
+        <ul class="check-list">
+          <li>Add your own <strong>terms</strong> and <strong>privacy policy</strong> links, plus a <strong>contact address</strong>, in the admin panel. Visitors see them in the app.</li>
+          <li>Decide who may use the node and what for, and write that down. A starter template is included as <code>docs/ACCEPTABLE-USE.md</code> &mdash; adapt it, do not ship it unchanged.</li>
+          <li>Visitors can report a room from the app. A report carries only the room, the time and a coarse caller address &mdash; never message content, which the node cannot read.</li>
+          <li>If something goes wrong, <strong>Emergency shut-off</strong> in the admin panel disconnects everyone at once and refuses new connections until you turn it back on.</li>
+        </ul>
+        <div class="callout">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <div><strong>Nothing here is legal advice.</strong> The laws that apply to you depend on where you and your visitors are. If you are running this for customers or the public, ask a lawyer what you need.</div>
+        </div>
+      </div>
+    </article>
   </section>
 
   <section class="privacy">
-    <div class="privacy-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.2 2.7 7.6 7 9.5 4.3-1.9 7-5.3 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12l1.8 1.8 3.3-3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="privacy-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.2 2.7 7.6 7 9.5 4.3-1.9 7-5.3 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12l1.8 1.8 3.3-3.5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
     <div>
       <h3>Your data stays in your account</h3>
-      <p>The room name and password live in the <code>#</code> fragment of your link, which browsers never send to a server. Live messages pass through your own Cloudflare Worker only while both devices are online. A note left for later is stored there as encrypted data until it is read.</p>
+      <p>The room name and password live in the <code>#</code> fragment of your link, which browsers never send to a server. Live messages pass through your own Cloudflare Worker only while both devices are online, and they are encrypted on the device, so the Worker only ever relays ciphertext. A note left for later is stored there as encrypted data until it is read.</p>
       <p>This page never asks for passwords, API tokens, or payment details.</p>
     </div>
   </section>
@@ -535,10 +571,72 @@
 
 <footer>
   <div class="footer-inner">
-    <div>NTAGIO by BIANTIE LA &middot; Built on NodeCrypt (ISC) by shuaiplus</div>
-    <div><a href="https://github.com/henryunzhao/ntagio-chat" rel="noopener">Source on GitHub</a> &nbsp;&middot;&nbsp; <a href="https://github.com/henryunzhao/ntagio-chat/releases/download/v3.1/ntagio-portable-win.zip" rel="noopener">Windows deployer</a></div>
+    <div><span data-config="productName">Your Chat</span> &middot; self-hosted encrypted chat</div>
+    <div><span data-config="contactEmail"></span></div>
   </div>
 </footer>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  var cfg = window.SITE_CONFIG || {};
+  var name = (cfg.productName || 'Your Chat').toString().slice(0, 60);
+
+  document.querySelectorAll('[data-config="productName"]').forEach(function (el) {
+    el.textContent = name;
+  });
+  document.title = 'Set up ' + name + ' — one-tap encrypted chat';
+
+  if (cfg.contactEmail) {
+    document.querySelectorAll('[data-config="contactEmail"]').forEach(function (el) {
+      var a = document.createElement('a');
+      a.href = 'mailto:' + cfg.contactEmail;
+      a.rel = 'noopener';
+      a.textContent = cfg.contactEmail;
+      el.textContent = '';
+      el.appendChild(a);
+    });
+  }
+
+  // The Deploy button must point at the buyer's own fork. Without it, sending
+  // visitors to somebody else's repository would hand them a node they do not
+  // control, so the button stays disabled and says what is missing.
+  var repo = (cfg.deployRepo || '').toString().trim();
+  var deployUrl = repo
+    ? 'https://deploy.workers.cloudflare.com/?url=https://github.com/' + repo
+    : '';
+  document.querySelectorAll('[data-deploy]').forEach(function (el) {
+    if (deployUrl) {
+      el.href = deployUrl;
+      el.rel = 'noopener';
+      el.target = '_blank';
+    } else {
+      el.setAttribute('aria-disabled', 'true');
+      el.style.opacity = '.55';
+      el.style.pointerEvents = 'none';
+    }
+  });
+  var note = document.querySelector('[data-deploy-note]');
+  if (note) {
+    note.textContent = deployUrl
+      ? 'Deploys your own copy from github.com/' + repo + '.'
+      : 'Not configured yet: open site/config.js and set deployRepo to your own GitHub fork, for example "yourname/your-chat".';
+  }
+
+  var portable = (cfg.portableUrl || '').toString().trim();
+  document.querySelectorAll('[data-portable]').forEach(function (el) {
+    if (portable) {
+      el.href = portable;
+      el.rel = 'noopener';
+      el.target = '_blank';
+    } else {
+      el.setAttribute('aria-disabled', 'true');
+      el.style.opacity = '.55';
+      el.style.pointerEvents = 'none';
+    }
+  });
+})();
+</script>
 
 </body>
 </html>

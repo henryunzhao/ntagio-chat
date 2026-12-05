@@ -1,25 +1,31 @@
 {
-  "name": "ntagio-chat",
-  "version": "3.1.0",
-  "description": "NTAGIO - NFC one-tap encrypted chat kit by BIANTIE LA",
+  "name": "nfc-tap-chat",
+  "version": "4.2.0",
+  "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
   "main": "worker/index.js",
   "scripts": {
     "build": "vite build",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "build:docker": "vite build"
+    "build:docker": "vite build",
+    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs"
   },
   "cloudflare": {
-    "label": "NTAGIO NFC One-Tap Encrypted Chat",
+    "label": "NFC One-Tap Encrypted Chat (white-label)",
     "products": [
       "Workers",
       "Durable Objects"
-    ]
+    ],
+    "bindings": {
+      "CLAIM_TOKEN": {
+        "description": "A one-time token to claim your node. Generate one with `openssl rand -hex 32` (or any 32+ character random string) and paste it here. Keep a copy: it is the only way back if you lose the owner key."
+      }
+    }
   },
   "keywords": [],
-  "author": "BIANTIE LA",
+  "author": "",
   "license": "ISC",
-  "homepage": "https://ntagio.com",
+  "homepage": "",
   "devDependencies": {
     "autoprefixer": "^10.4.21",
     "cssnano": "^7.0.7",
@@ -30,13 +36,11 @@
   "dependencies": {
     "@dicebear/core": "^9.2.2",
     "@dicebear/micah": "^9.2.2",
-    "aes-js": "^3.1.2",
     "buffer": "^6.0.3",
     "dompurify": "^3.2.6",
     "elliptic": "^6.6.1",
     "emoji-picker-element": "^1.26.3",
     "fflate": "^0.8.2",
-    "js-chacha20": "^1.1.0",
     "js-sha256": "^0.11.0"
   }
 }

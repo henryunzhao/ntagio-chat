@@ -1,16 +1,17 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-title BIANTIE LA - NFC Chat Kit - Deploy
+title NFC Chat - Deploy
 
 echo ============================================================
-echo   BIANTIE LA  /  NFC One-Tap Chat Kit
+echo   NFC One-Tap Encrypted Chat
 echo   Build and publish your own private chat node
 echo ============================================================
 echo.
 
 cd /d "%~dp0"
-set "DEPLOY_LOG=%TEMP%\ntagio-deploy.log"
+set "DEPLOY_LOG=%TEMP%\nfc-chat-deploy.log"
+set "CLAIM_FILE=%~dp0claim-token.txt"
 
 rem ---- 1. locate node --------------------------------------------------
 set "NODE_EXE="
@@ -23,11 +24,11 @@ if not defined NODE_EXE goto no_node
 
 for %%I in ("%NODE_EXE%") do set "NODEDIR=%%~dpI"
 set "PATH=%NODEDIR%;%PATH%"
-echo [1/4] Node found
+echo [1/5] Node found
 "%NODE_EXE%" --version
 echo.
 
-echo [2/4] Installing dependencies
+echo [2/5] Installing dependencies
 if exist "node_modules\.package-lock.json" (
   echo       already installed - skipping
 ) else (
@@ -36,7 +37,7 @@ if exist "node_modules\.package-lock.json" (
 )
 echo.
 
-echo [3/4] Preparing the web app
+echo [3/5] Preparing the web app
 if exist "dist\index.html" (
   echo       using the prebuilt app - skipping build
 ) else (
@@ -47,9 +48,27 @@ if exist "dist\index.html" (
 )
 echo.
 
-echo [4/4] Publishing to Cloudflare
+rem -- Step 4: a one-time claim token. Without it, a freshly deployed node
+rem -- could be taken over by whoever happens to open it first. The token is
+rem -- generated here, never stored on the server (only its hash is compared),
+rem -- and becomes useless once the node is claimed.
+echo [4/5] Generating a one-time owner claim token
+set "CLAIM_TOKEN="
+if exist "%CLAIM_FILE%" (
+  for /f "usebackq tokens=*" %%T in ("%CLAIM_FILE%") do set "CLAIM_TOKEN=%%T"
+)
+if not defined CLAIM_TOKEN (
+  for /f "usebackq tokens=*" %%T in (`"%NODE_EXE%" -e "process.stdout.write(require('crypto').randomBytes(24).toString('base64url'))"`) do set "CLAIM_TOKEN=%%T"
+)
+if not defined CLAIM_TOKEN goto fail_token
+> "%CLAIM_FILE%" echo !CLAIM_TOKEN!
+echo       token saved to claim-token.txt - keep that file, it is your
+echo       recovery key if you ever lose access to this node
+echo.
 
-rem -- Step 4a: make sure we are logged in. Checked explicitly instead of
+echo [5/5] Publishing to Cloudflare
+
+rem -- Step 5a: make sure we are logged in. Checked explicitly instead of
 rem -- guessing from error text, so a cancelled login is always caught.
 call npx --yes wrangler whoami > "%DEPLOY_LOG%" 2>&1
 findstr /I /C:"You are logged in" "%DEPLOY_LOG%" >nul
@@ -62,10 +81,10 @@ if errorlevel 1 (
   echo.
 )
 
-rem -- Step 4b: deploy. CI=1 makes wrangler fail with a readable message
+rem -- Step 5b: deploy. CI=1 makes wrangler fail with a readable message
 rem -- instead of waiting on a prompt we cannot see (first-run subdomain).
 set "CI=1"
-call npx --yes wrangler deploy --keep-vars > "%DEPLOY_LOG%" 2>&1
+call npx --yes wrangler deploy --keep-vars --var "CLAIM_TOKEN=!CLAIM_TOKEN!" > "%DEPLOY_LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 set "CI="
 if not "%RC%"=="0" (
@@ -87,7 +106,9 @@ if not defined LIVE_URL (
   goto done_nourl
 )
 
+set "CLAIM_URL=!LIVE_URL!/#claim=!CLAIM_TOKEN!"
 > "deployed-url.txt" echo !LIVE_URL!
+> "claim-link.txt" echo !CLAIM_URL!
 
 echo.
 echo ============================================================
@@ -96,18 +117,24 @@ echo.
 echo   !LIVE_URL!
 echo ============================================================
 echo.
-echo   IMPORTANT - do this NOW: open that link and create your first
-echo   room. The first person to create a room becomes the owner of
-echo   this node, and from then on strangers cannot create rooms.
-echo   Then open Settings - the app shows the exact NFC link to
-echo   write onto your tag, and your private Owner link to save.
+echo   STEP 1 - open this link once to make the node yours:
 echo.
-echo   Tag link shape:
-echo   !LIVE_URL!/#room=YOURROOM^&pwd=YOURPASSWORD
+echo   !CLAIM_URL!
 echo.
-echo   Saved to: deployed-url.txt
+echo   Until you open it, nobody can claim the node - not even a
+echo   stranger who finds the address. After you open it, the token
+echo   stops working and only your browser can administer the node.
 echo.
-start "" "!LIVE_URL!"
+echo   STEP 2 - in the app, open Settings and use the admin panel to
+echo   set your own name, colour and logo, and to create NFC tags.
+echo   Each tag gives you one link that never has to be rewritten:
+echo   everyone who taps it on the same day lands in the same room,
+echo   and the next day is a fresh room.
+echo.
+echo   Saved to: deployed-url.txt  and  claim-link.txt
+echo   Keep claim-token.txt somewhere safe.
+echo.
+start "" "!CLAIM_URL!"
 echo Press any key to close this window.
 pause >nul
 exit /b 0
@@ -140,7 +167,7 @@ pause >nul
 exit /b 0
 
 :no_node
-echo [1/4] Node.js was not found on this computer.
+echo [1/5] Node.js was not found on this computer.
 echo.
 echo   Node.js is required once, to build and publish the app.
 echo   1. Go to  https://nodejs.org  and download the LTS version.
@@ -149,6 +176,17 @@ echo   3. Close this window and double-click deploy.cmd again.
 echo.
 echo   No Node.js is needed after deployment - and none is needed
 echo   on the phones that tap your tag.
+echo.
+echo Press any key to close this window.
+pause >nul
+exit /b 1
+
+:fail_token
+echo.
+echo The one-time owner token could not be generated, so nothing was
+echo published. This is unexpected - please check that Node.js works:
+echo.
+echo   "%NODE_EXE%" --version
 echo.
 echo Press any key to close this window.
 pause >nul

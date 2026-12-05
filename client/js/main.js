@@ -33,9 +33,18 @@ import {
 import { t, updateStaticTexts } from './util.i18n.js';
 import { startIdleWatch, markActivity, consumeIdleNotice } from './util.idle.js';
 
-// NFC tap-link support (BIANTIE LA geek kit fork)
+// NFC tap-link support
 // NFC 碰一碰链接支持
-import { applyNfcHash, showBanner, bindDeniedBanner } from './util.nfc.js';
+import { applyNfcHash, showBanner, bindDeniedBanner, maybePromptClaim } from './util.nfc.js';
+
+// Message in a bottle: a whole conversation packed into the URL fragment.
+// Checked before the room/tag/claim flow so a bottle link is never consumed
+// or stripped by it.
+import { initBottle } from './util.bottle.js';
+
+// White-label brand config, loaded before the UI renders so the buyer's name
+// is in place from the first paint.
+import { loadBrand, applyBrandToDocument, onBrandChange } from './util.brand.js';
 
 // 从 util.theme.js 中导入主题功能函数
 // Import theme functions from util.theme.js
@@ -57,6 +66,7 @@ import {
 	roomsData,         // 当前所有房间的数据 / Data of all rooms
 	activeRoomIndex,   // 当前激活的房间索引 / Index of the active room
 	joinRoom,          // 加入房间的函数 / Function to join a room
+	joinTagRoom,       // 加入由稳定标签派生的房间 / Join a tag-derived room
 	leaveOfflineMessage // 留言给之后上线的人 / Leave a message for later
 } from './room.js';
 
@@ -99,11 +109,18 @@ window.config = {
 initSettings();
 updateStaticTexts();
 
+// Brand text is fetched in parallel and applied as soon as it arrives. It is
+// intentionally not awaited: a slow or missing /api/brand must never delay the
+// first paint, and the neutral defaults are already in the HTML.
+loadBrand().catch(() => {});
+onBrandChange(() => { try { updateStaticTexts(); } catch (e) { /* ignore */ } });
+
 // 把一些函数挂载到 window 对象上供其他模块使用
 // Expose functions to the global window object for accessibility
 window.addSystemMsg = addSystemMsg;
 window.addOtherMsg = addOtherMsg;
 window.joinRoom = joinRoom;
+window.joinTagRoom = joinTagRoom;
 window.__ncActivity = markActivity;
 window.notifyMessage = notifyMessage;
 window.setupEmojiPicker = setupEmojiPicker;
@@ -124,6 +141,9 @@ window.addEventListener('DOMContentLoaded', () => {
 		document.body.classList.remove('preload');
 	}, 300);
 	
+	// Re-apply the brand now that the footer and help block exist in the DOM.
+	applyBrandToDocument();
+
 	// 初始化登录表单 / Initialize login form
 	initLoginForm();
 
@@ -403,7 +423,10 @@ window.addEventListener('DOMContentLoaded', () => {
 	if (idleMinutes) {
 		showBanner(t('system.idle_exit', 'You were signed out after {n} minutes of inactivity.').replace('{n}', idleMinutes));
 	}
-	applyNfcHash();
+	// A bottle link is self-contained: show it and leave the fragment alone so
+	// the visitor can copy the exact link. Otherwise use the normal room flow.
+	if (!initBottle()) applyNfcHash().catch(() => {});
+	maybePromptClaim().catch(() => {});
 });
 
 // Listen for language change events

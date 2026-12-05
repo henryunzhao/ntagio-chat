@@ -21,6 +21,7 @@ import {
 	deriveRoomMaterial, sealMail, openMail, MAILBOX_MIN_PASSWORD,
 	getOwnerSecret, saveOwnerSecret, newOwnerSecret, isValidOwnerSecret, getDeviceId
 } from './util.roomkeys.js';
+import { deriveTagRoom } from './util.tags.js';
 import {
 	$id,
 	createElement
@@ -105,6 +106,10 @@ function deniedText(code) {
 	if (code === 4411) return t('system.room_expired', 'This room has expired. Ask the owner for a new link.');
 	if (code === 4429) return t('system.node_busy', 'This node is busy right now. Try again in a few minutes.');
 	if (code === 4404) return t('system.room_unknown', 'This tag is not set up on this node. Only the node owner can create rooms — use the link on your tag.');
+	if (code === 4405) return t('system.tag_disabled', 'This tag has been switched off by the node owner.');
+	if (code === 4406) return t('system.tag_expired', 'This tag link has expired. Ask the owner for a current one.');
+	if (code === 4407) return t('system.tag_closed_hours', 'This table is outside opening hours. Please come back during business hours.');
+	if (code === 4430) return t('system.node_disabled', 'This node has been switched off by its owner.');
 	if (code === 4400) return t('system.room_bad', 'This room link is not valid.');
 	return t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.');
 }
@@ -114,11 +119,13 @@ function deniedText(code) {
 //   ownerSecret : owner proof from an owner link (optional)
 //   fromTap     : true when opened from a tap link — a visitor then does not
 //                 create an owner secret of their own
-export function joinRoom(userName, roomName, password, modal = null, onResult, ownerSecret = null, fromTap = false) {
+//   tag         : { tagId, dayIndex } when the room comes from a stable tag link
+export function joinRoom(userName, roomName, password, modal = null, onResult, ownerSecret = null, fromTap = false, tag = null) {
 	const newRd = getNewRoomData();
 	newRd.roomName = roomName;
 	newRd.myUserName = userName;
 	newRd.password = password;
+	newRd.tag = tag || null;
 	// Owner status is decided by the server, never by the name someone types.
 	newRd.isOwner = false;
 	newRd.noShare = false;
@@ -169,12 +176,30 @@ export function joinRoom(userName, roomName, password, modal = null, onResult, o
 				addSystemMsg(t('system.name_hint', 'You joined as a guest. Change your name in Settings → Display name.'))
 			}
 		},
+		onOwnerSecret: (secret) => {
+			if (!isValidOwnerSecret(secret)) return;
+			saveOwnerSecret(secret);
+			newRd.ownerSecret = secret;
+			addSystemMsg(t('system.owner_secret_saved',
+				'Owner key saved on this device. Open Node administration and back it up now.'), true);
+		},
+		onServerKeyMismatch: (info) => {
+			const text = t('system.key_changed',
+				'This node is presenting a different security key than before. The connection was refused to protect you. If you are the node owner and just redeployed, open the admin panel to accept the new key.');
+			if (at() >= 0) newRd.messages.push({ type: 'system', text });
+			if (at() >= 0 && activeRoomIndex === at()) addSystemMsg(text, true);
+			window.dispatchEvent(new CustomEvent('nodecrypt:key-mismatch', { detail: info || {} }));
+			if (onResult && !closed) { closed = true; onResult(false); }
+			if (modal) modal.remove();
+			const dropIdx = at();
+			if (dropIdx >= 0) roomsData.splice(dropIdx, 1);
+		},
 		onRoomDenied: (code) => {
 			const text = deniedText(code);
 			const wasShown = at() >= 0;
 			if (wasShown) newRd.messages.push({ type: 'system', text });
 			if (wasShown && activeRoomIndex === at()) addSystemMsg(text, true);
-			window.dispatchEvent(new CustomEvent('ntagio:room-denied', { detail: { room: roomName, code, text } }))
+			window.dispatchEvent(new CustomEvent('nodecrypt:room-denied', { detail: { room: roomName, code, text } }))
 			// The UI was shown optimistically on onServerSecured, before the
 			// server validated the room. Roll it back: reset the login button
 			// and remove the dead room so the sidebar has no ghost entry.
@@ -220,7 +245,9 @@ export function joinRoom(userName, roomName, password, modal = null, onResult, o
 		chatInst.setCredentials(userName, roomName, password, {
 			rid: mat.rid,
 			ownerSecret: secret || '',
-			deviceId: getDeviceId()
+			deviceId: getDeviceId(),
+			tagId: tag ? tag.tagId : '',
+			dayIndex: tag ? tag.dayIndex : null
 		});
 		chatInst.connect();
 		newRd.chat = chatInst
@@ -330,6 +357,7 @@ export function handleClientList(idx, list, selfId, info) {
 		rd.isOwner = !!info.owner;
 		rd.noShare = !!info.noShare;
 		rd.ttlHours = info.ttlHours || 0;
+		rd.tagInfo = info.tag || null;
 		if (rd.isOwner && !rd.ownerHintShown) {
 			rd.ownerHintShown = true;
 			roomNote(rd, info.claimed
@@ -582,6 +610,23 @@ export function exitRoom() {
 		}
 	}
 	return false
+}
+
+// Join a room derived from a stable tag link. The room name and password are
+// computed locally from the tag key and the server's day index, so the tag
+// itself never has to be rewritten when the room rotates.
+export async function joinTagRoom(userName, tagId, tagKey, dayIndex, onResult, ownerSecret = null, version = 1) {
+	try {
+		const { roomName, password } = await deriveTagRoom(tagId, tagKey, dayIndex, version);
+		// The tag key stays in memory on this device only. It is never sent to
+		// the server, but it lets the settings panel show the stable tag link
+		// again, so the buyer can copy it without rewriting the tag.
+		joinRoom(userName, roomName, password, null, onResult, ownerSecret, true, { tagId, dayIndex, tagKey });
+		return true;
+	} catch (e) {
+		if (onResult) onResult(false);
+		return false;
+	}
 }
 
 export { roomsData, activeRoomIndex };

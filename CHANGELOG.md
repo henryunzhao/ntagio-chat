@@ -1,5 +1,190 @@
 # Changelog
 
+## 4.2.0 (engineering follow-up)
+
+- Added `.gitattributes` so `deploy.cmd`/`*.bat` always stay CRLF, shell
+  scripts stay LF, and `dist/` plus image assets stay byte-exact in git —
+  the CRLF fix can no longer regress through a checkout on another machine.
+- Release assets use neutral names: the product zip is `portable-win.zip`,
+  the source kit is `portable-source.zip`, both under the `v4.2` Release.
+  The workflow renames the permanent v1.0 base bundle's legacy top folder
+  to `portable` when packing, so buyers never see a vendor folder name.
+  The v1.0 base asset itself is untouched.
+- The bundle job is gated to the upstream repository, so forks without the
+  permanent base asset no longer fail on every push.
+
+## 4.2.0 (stable identity, recoverable links, encrypted table bottles)
+
+### Fixed
+- **Removed the 24-hour RSA rotation and the idle `pendingKeyRotation` sweep.**
+  Browsers pin a node's first fingerprint; the old automatic rotation locked
+  out every returning visitor. The owner can now explicitly re-trust a node
+  after a genuine redeploy from Settings → Node administration.
+- **CI guard corrected** from `ntagio_owner_node` to `nfc_owner_node`; that was
+  the only failing grep in the workflow.
+- **Deploy-button path is no longer a dead end.** The Deploy button offers
+  `CLAIM_TOKEN` as a form field (`.dev.vars.example` + `cloudflare.bindings`),
+  an unclaimed node shows a one-field claim panel, and the setup page and
+  manual no longer promise a `claim-link.txt` the button never creates.
+- `deploy.cmd` rewritten with CRLF line endings; `package-lock.json`
+  regenerated from `package.json`; package version set to 4.2.0.
+- `util.image.js` now uses the shared i18n module instead of a private `t()`,
+  so the over-8 MB message is translated in all five languages.
+
+### Changed
+- **CLAIM_TOKEN is redeemed once.** The Worker returns a fresh random owner
+  secret over the encrypted channel; the token is never stored and cannot be
+  used as an owner credential afterwards.
+- **tagKey is derived from an independent master seed** with HKDF, not from the
+  owner secret. All sticker links can be rebuilt after a new phone or a cleared
+  browser; `version + 1` invalidates a printed sticker. The seed and owner
+  secret travel only in a passphrase-encrypted backup file.
+- **Reports are structured by default.** A fixed reason code is stored; exact
+  text is only saved when the reporter explicitly opts in. The privacy policy
+  now states that exception plainly.
+- Added business-hours support per tag (default off, cross-midnight and owner
+  timezone handled on the server, with a clear visitor message).
+
+### Added
+- **Encrypted table bottles.** Notes are sealed in the browser with a key
+  derived from the tag key; the Worker stores only ciphertext for up to 72
+  hours, with a 50-per-table cap, device rate limit, device ban, pause and
+  per-tag disable. A 6-hour Durable Object alarm sweeps expired keys.
+- Owner backup UI (download/restore with a passphrase), link reset button and
+  recoverable link display in the tag list.
+- 10 new structural tests; total 130 assertions across 6 suites.
+
+### Notes
+- The `#b=` fragment bottle from 4.1.0 is unchanged and still public. It is a
+  shareable link, not a table bottle. This release does not implement
+  cross-owner delivery or the heavy five-tab admin console.
+- Server-side content filtering is impossible once bottles are encrypted.
+  Moderation relies on the four owner controls plus opt-in reports.
+
+## 4.1.0 (message in a bottle)
+
+### Added
+- **Message in a bottle, with no server at all.** The whole bottle is packed
+  into the URL fragment as `#b=b1.<deflate + base64url>`, so it never reaches a
+  server or any log. Every deployment runs the same build, so a bottle written
+  on one buyer's node opens on any other buyer's node; the "sea" is whatever
+  group chat, forum or poster the link is shared in.
+- Bottles can be passed on: each person adds a line and throws it back, so the
+  chain grows. Up to 8 hops, 500 characters per message, 15 for the name.
+- Web Share API on phones, clipboard on desktops; the last 20 bottles opened
+  are kept on the device only.
+- `client/js/util.bottle.js`, 28 encoding/limit/link tests and 7 UI smoke
+  tests. The UI tests also assert that bottle text never goes through
+  `innerHTML`.
+- 31 new UI strings translated into all five languages.
+
+### Fixed
+- The bottle overlay had no DOM id, so its close button and repeat openings
+  could not find it. Fixed.
+
+### Notes
+- Bottles are deliberately **not encrypted**: to be picked up by a stranger
+  the text has to be readable by whoever holds the link. The UI says so
+  plainly and warns against putting secrets in a bottle. No central service
+  stores or moderates anything.
+
+## 4.0.0 (white-label, stable tag links, AEAD)
+
+Breaking changes are listed first; a fresh deployment is assumed, so no
+migration path is provided.
+
+### Breaking
+- **Encryption replaced.** The unauthenticated AES-256-CBC and bare ChaCha20
+  paths are gone. All messages now use ChaCha20-Poly1305 (RFC 8439) AEAD with a
+  fresh nonce per message, and the wire format is `v2|<nonce>|<ct>|<tag>`. A
+  packet that fails authentication is dropped instead of being processed. Old
+  `v1` packets are rejected.
+- **Node claiming requires a token.** A freshly deployed node can no longer be
+  claimed by whoever creates a room first. `deploy.cmd` generates a one-time
+  `CLAIM_TOKEN`, prints a claim link and saves `claim-link.txt` and
+  `claim-token.txt`. A node with neither `CLAIM_TOKEN` nor `ALLOW_UNCLAIMED=1`
+  refuses to be claimed at all.
+- **Internal identifiers renamed.** Storage keys, PBKDF2 salts and HKDF domain
+  separators no longer carry a vendor name (`nfc_owner_node`, `nfc_device`,
+  `nfc_idle`, `nfc-room-v4|`, `nfc-tag|`, `nfc-tag-salt-v4`). Rooms and devices
+  from 3.x are therefore not carried over.
+- **Dependencies removed.** `aes-js` and `js-chacha20` are gone; the AEAD
+  implementation is local and synchronous, so the message path needed no async
+  conversion.
+- **Server key is pinned.** Browsers remember the server key fingerprint they
+  first saw and refuse to connect if it changes, instead of silently accepting
+  a new key. A configured `pinnedServerKeyFingerprint` is honoured.
+- **Room lifetime is free-form.** The four presets are replaced by any whole
+  number of hours from 0 to 8760 (0 = never).
+
+### Added
+- **Stable tag links with automatic rotation.** A tag carries `#t=<TAG_ID>&k=<TAG_KEY>`
+  and is written once. The room name and password are derived in the browser
+  with HKDF from the tag key and a day index the server supplies, so everyone
+  who taps on the same day lands in the same room and the next day is a fresh
+  room — with no rewriting of the tag. Modes: fixed, daily, weekly. Validity is
+  a per-tag number of days (1 = today only, 0 = never). The server never sees
+  the tag key, the room name or the password.
+- **Buyer admin panel** (Settings → Node administration): branding, tag
+  management, security (key fingerprint + emergency shut-off), abuse reports.
+- **White-label branding.** `brand.json` ships neutral defaults and the admin
+  panel overrides them at runtime, so a buyer renames the node without
+  redeploying or rewriting tags. Every user-visible vendor string is gone from
+  the app; the ISC attribution stays in `LICENSE` and the source, where the
+  licence requires it.
+- **Abuse reports.** Visitors can report a room from Settings. A report stores
+  only the room hash, a timestamp and a coarse caller hash — never message
+  content, which the node cannot read. Rate limited to one per 60 seconds, 200
+  kept, optional `REPORT_WEBHOOK_URL`.
+- **Web NFC writing.** On Android in Chrome the app can write the tag directly,
+  so no separate NFC app is needed. A bundled QR encoder (versions 1–10, error
+  correction M) provides a fallback for posters and counters.
+- **Policy templates.** `docs/ACCEPTABLE-USE.md` and `docs/PRIVACY-POLICY.md`
+  are starting points to adapt, not finished policies.
+- **New public endpoints:** `GET /api/brand`, `GET /api/tag/<id>` (returns the
+  current day index and server time), `POST /api/report`, `GET /api/status`.
+- **New admin endpoints:** `GET /api/admin/state`, `POST /api/admin/brand`,
+  `POST|PUT|DELETE /api/admin/tag[/<id>]`, `POST /api/admin/disable`,
+  `POST /api/admin/reports/clear`. The owner secret is re-checked on every
+  request.
+- **Tests.** `npm test` runs three suites with plain Node: AEAD against RFC 8439
+  vectors plus 200 random round-trips cross-checked against Node's native
+  `chacha20-poly1305`; tag and brand config; and QR encoding round-tripped
+  through a real decoder for all versions 1–10. 85 assertions, no test
+  framework.
+
+### Fixed
+- `decryptMessage` returned `{}` on failure, which let forged packets reach the
+  action handlers. It now returns `null` and the caller drops the packet.
+- `client.joining` was never reset after a join attempt, so a second attempt
+  could be refused. Added `clearJoining()`.
+- The English `meta.og_title` and `meta.twitter_title`, and the French
+  `meta.twitter_title`, carried Spanish text. All are now correct.
+- `nfc.joining_tag` contained a double-escaped `\\u2019`, which rendered
+  literally. Fixed.
+- The setup page linked to a specific vendor repository and release, which
+  would have handed buyers a node they did not control. It now reads
+  `site/config.js` and disables the Deploy button until `deployRepo` points at
+  the buyer's own fork.
+- The settings panel read `rd.tagKey`, which was never stored, so a tag room
+  could not show its own stable link. The tag key is now kept in memory on the
+  device that opened the tag link, and a missing key falls back to the derived
+  room link instead of printing a link that could not work.
+- 84 new UI strings are translated into all five languages; previously they
+  existed only as English fallbacks.
+
+### Changed
+- The setup page is a template: neutral branding, deployment from the buyer's
+  own fork, a claim step, a branding step, a tag step and a responsibilities
+  step.
+- `deploy.cmd` is de-branded, generates the claim token, passes it with
+  `--var`, and prints the claim link.
+- `wrangler.toml` documents `CLAIM_TOKEN`, `ALLOW_UNCLAIMED`,
+  `REPORT_WEBHOOK_URL` and `RESET_OWNER`.
+- `package.json` and `vite.config.js` are de-branded and no longer reference
+  the removed crypto packages.
+- Room membership can be capped per tag with `maxMembers`.
+
 ## 3.1.05 (avatar & dialog polish)
 - Fixed (settings): native browser `alert()` / `confirm()` / `prompt()` popups are replaced with a themed in-app dialog that uses the same rounded card, accent buttons and backdrop as the rest of the UI.
 - Changed (avatars): avatar settings now affect **only your own avatar**. Other members always get a DiceBear illustration derived from their nickname, so a photo can never contradict someone else's name or gender.

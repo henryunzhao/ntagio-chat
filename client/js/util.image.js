@@ -6,6 +6,7 @@ import {
 	createElement
 } from './util.dom.js';
 import { showAlert } from './util.dialog.js';
+import { t } from './util.i18n.js';
 
 // Process and compress image file
 // 处理并压缩图片文件
@@ -45,15 +46,6 @@ export async function processImage(file, callback) {
 		img.src = e.target.result
 	};
 	reader.readAsDataURL(file)
-}
-
-// Translate message key
-// 翻译消息 key
-function t(key) {
-	const messages = {
-		tooLarge: 'Image is too large (over 8MB)', // 图片过大（超过8MB）
-	};
-	return messages[key] || key
 }
 
 // Create image preview element for input
@@ -127,7 +119,7 @@ export function setupImagePaste(inputSelector) {
 				if (!file) continue;
 
 				if (file.size > 8 * 1024 * 1024) {
-					showAlert(t('tooLarge'));
+					showAlert(t('image.too_large', 'Image is too large (over 8MB)'));
 					continue;
 				}
 
@@ -193,7 +185,7 @@ export function setupImageSend({
 			// Check file size
 			// 检查文件大小
 			if (file.size > 5 * 1024 * 1024) {
-				showAlert(t('tooLarge'));
+				showAlert(t('image.too_large', 'Image is too large (over 8MB)'));
 				return
 			}
 			
@@ -219,7 +211,7 @@ export function setupImageSend({
 					// Check file size
 					// 检查文件大小
 					if (file.size > 5 * 1024 * 1024) {
-						showAlert(t('tooLarge'));
+						showAlert(t('image.too_large', 'Image is too large (over 8MB)'));
 						continue
 					}
 					

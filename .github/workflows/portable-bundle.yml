@@ -32,20 +32,22 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Only this repository owns the permanent CI base asset.
+  UPSTREAM: henryunzhao/ntagio-chat
   # PERMANENT CI INPUT. Keep this exact tag + filename on the release forever.
-  # Do not delete, rename, or repurpose it as the product asset.
-  # The setup page must NOT link to it.
+  # The filename keeps its original name: the asset really exists under it, and
+  # renaming a permanent input would break every future run.
   BASE_TAG: v1.0
   BASE_ASSET: ntagio-portable-v1.0.zip
-  # Product asset: matches /latest/download on the setup page (site/index.html).
-  # Uploaded to v3.1 with --clobber; never written back to v1.0.
-  RELEASE_TAG: v3.1
-  ASSET: ntagio-portable-win.zip
-  # Source kit for this patch release, uploaded to the same v3.1 Release.
-  SOURCE_ASSET: ntagio-chat-v3.1.05.zip
+  # Product asset: neutral name, no vendor prefix.
+  RELEASE_TAG: v4.2
+  ASSET: portable-win.zip
+  # Source kit for this release, uploaded next to the product asset.
+  SOURCE_ASSET: portable-source.zip
 
 jobs:
   rebuild:
+    if: github.repository == 'henryunzhao/ntagio-chat'
     runs-on: ubuntu-latest
 
     steps:
@@ -80,21 +82,27 @@ jobs:
           mkdir -p base
           gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
           unzip -q "base/$BASE_ASSET" -d base/unpacked
+          # The base zip still carries the legacy top directory name. Rename it
+          # here so the shipped product never shows a vendor folder name.
+          if [ -d base/unpacked/ntagio-portable ] && [ ! -d base/unpacked/portable ]; then
+            mv base/unpacked/ntagio-portable base/unpacked/portable
+          fi
+          test -d base/unpacked/portable
 
       - name: Swap in current dist, worker, wrangler.toml and deploy.cmd
         run: |
           set -e
-          rm -rf base/unpacked/ntagio-portable/dist base/unpacked/ntagio-portable/worker
-          cp -r dist base/unpacked/ntagio-portable/dist
-          cp -r worker base/unpacked/ntagio-portable/worker
-          cp wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
+          rm -rf base/unpacked/portable/dist base/unpacked/portable/worker
+          cp -r dist base/unpacked/portable/dist
+          cp -r worker base/unpacked/portable/worker
+          cp wrangler.toml base/unpacked/portable/wrangler.toml
           # deploy.cmd comes from the repo so its wording and its
           # "use the prebuilt dist" step always match this release
-          cp deploy.cmd base/unpacked/ntagio-portable/deploy.cmd
-          diff -qr dist base/unpacked/ntagio-portable/dist
-          diff -qr worker base/unpacked/ntagio-portable/worker
-          diff -q wrangler.toml base/unpacked/ntagio-portable/wrangler.toml
-          diff -q deploy.cmd base/unpacked/ntagio-portable/deploy.cmd
+          cp deploy.cmd base/unpacked/portable/deploy.cmd
+          diff -qr dist base/unpacked/portable/dist
+          diff -qr worker base/unpacked/portable/worker
+          diff -q wrangler.toml base/unpacked/portable/wrangler.toml
+          diff -q deploy.cmd base/unpacked/portable/deploy.cmd
 
       - name: Verify fixed code before packing
         run: |
@@ -104,7 +112,7 @@ jobs:
           ! grep -q '|| true' worker/utils.js
           grep -q 'room name and password can have at most' dist/assets/*.js
           grep -q 'resolveOwner' worker/index.js
-          grep -q 'ntagio_owner_node' dist/assets/*.js
+          grep -q 'nfc_owner_node' dist/assets/*.js
           grep -q 'prebuilt app' deploy.cmd
           grep -q 'login-modal open' dist/assets/*.js
           ! grep -q 'debug:!0' dist/assets/*.js
@@ -131,21 +139,21 @@ jobs:
       - name: Repack
         run: |
           cd base/unpacked
-          zip -qrD "../../$ASSET" ntagio-portable
+          zip -qrD "../../$ASSET" portable
 
       - name: Verify package structure
         run: |
           set -e
           unzip -tq "$ASSET"
           top=$(unzip -l "$ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
-          test "$top" = "ntagio-portable" || { echo "unexpected top level: $top"; exit 1; }
-          unzip -l "$ASSET" | grep -q "ntagio-portable/deploy.cmd"
-          unzip -l "$ASSET" | grep -q "ntagio-portable/node/node.exe"
-          unzip -l "$ASSET" | grep -q "ntagio-portable/node_modules/wrangler/bin/wrangler.js"
-          unzip -p "$ASSET" ntagio-portable/worker/index.js | cmp - worker/index.js
-          unzip -p "$ASSET" ntagio-portable/worker/utils.js | cmp - worker/utils.js
-          unzip -p "$ASSET" ntagio-portable/wrangler.toml | cmp - wrangler.toml
-          unzip -p "$ASSET" ntagio-portable/deploy.cmd | cmp - deploy.cmd
+          test "$top" = "portable" || { echo "unexpected top level: $top"; exit 1; }
+          unzip -l "$ASSET" | grep -q "portable/deploy.cmd"
+          unzip -l "$ASSET" | grep -q "portable/node/node.exe"
+          unzip -l "$ASSET" | grep -q "portable/node_modules/wrangler/bin/wrangler.js"
+          unzip -p "$ASSET" portable/worker/index.js | cmp - worker/index.js
+          unzip -p "$ASSET" portable/worker/utils.js | cmp - worker/utils.js
+          unzip -p "$ASSET" portable/wrangler.toml | cmp - wrangler.toml
+          unzip -p "$ASSET" portable/deploy.cmd | cmp - deploy.cmd
           echo "entries: $(unzip -l "$ASSET" | tail -1 | awk '{print $2}')"
           echo "size:    $(stat -c%s "$ASSET") bytes"
 
@@ -153,16 +161,16 @@ jobs:
         run: |
           set -e
           rm -rf source
-          mkdir -p source/ntagio-chat
-          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/ntagio-chat
+          mkdir -p source/app
+          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/app
           cd source
-          zip -qr "../$SOURCE_ASSET" ntagio-chat
+          zip -qr "../$SOURCE_ASSET" app
           cd ..
           unzip -tq "$SOURCE_ASSET"
           top=$(unzip -l "$SOURCE_ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
-          test "$top" = "ntagio-chat" || { echo "unexpected source top level: $top"; exit 1; }
-          unzip -p "$SOURCE_ASSET" ntagio-chat/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
-          unzip -p "$SOURCE_ASSET" ntagio-chat/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
+          test "$top" = "app" || { echo "unexpected source top level: $top"; exit 1; }
+          unzip -p "$SOURCE_ASSET" app/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
+          unzip -p "$SOURCE_ASSET" app/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
           echo "source entries: $(unzip -l "$SOURCE_ASSET" | tail -1 | awk '{print $2}')"
           echo "source size:    $(stat -c%s "$SOURCE_ASSET") bytes"
 
