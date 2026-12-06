@@ -45,15 +45,16 @@ export function injectStyles() {
 	style.id = 'nfc-styles';
 	style.textContent = `
 		.nfc-copy-btn {
-			background: #1d1d1f; color: #fff; border: 0; border-radius: 999px;
-			padding: 8px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
-			font-family: inherit; transition: opacity .2s ease;
+			background: var(--color-accent, #4f46e5); color: #fff; border: 0; border-radius: 999px;
+			padding: 9px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
+			font-family: inherit; transition: opacity .2s ease, background-color .2s ease;
 		}
-		.nfc-copy-btn:hover { opacity: .78; }
+		.nfc-copy-btn:hover { opacity: .85; }
 		.nfc-copy-btn:disabled { opacity: .45; cursor: default; }
 		.nfc-preview {
-			margin-top: 10px; padding: 10px 12px; border-radius: 8px;
-			background: #f5f5f7; color: #1d1d1f;
+			margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-control, 11px);
+			background: var(--field-bg, #f7f8fc); color: var(--color-label, #111827);
+			border: 1px solid var(--field-border, #dfe3ee);
 			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 			font-size: 12px; line-height: 1.5; word-break: normal; overflow-wrap: anywhere;
 		}
@@ -61,15 +62,17 @@ export function injectStyles() {
 		.nfc-warn { color: #b3261e; }
 		.nfc-banner {
 			position: fixed; top: calc(76px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-			z-index: 99999; background: #1d1d1f; color: #fff;
+			z-index: 99999; background: var(--color-label, #111827); color: #fff;
 			padding: 10px 18px; border-radius: 999px; font-size: 13px;
-			box-shadow: 0 6px 24px rgba(0,0,0,.18);
+			box-shadow: var(--shadow-floating, 0 24px 64px -20px rgba(16,24,40,.32));
 			animation: nfcIn .22s ease-out;
 		}
 		@keyframes nfcIn { from { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
 		.nfc-qr {
 			margin-top: 10px; display: flex; justify-content: center;
-			background: #fff; padding: 10px; border-radius: 8px;
+			background: var(--field-focus, #fff); padding: 12px;
+			border: 1px solid var(--field-border, #dfe3ee);
+			border-radius: var(--radius-control, 11px);
 		}
 		/* The author rule above wins over the UA [hidden] rule. Without this,
 		   "Hide QR code" updates the attribute but the code stays visible. */
@@ -93,12 +96,33 @@ export function injectStyles() {
 		}
 		.admin-form-row input, .admin-form-row textarea, .admin-form-row select {
 			min-width: 0; width: 100%; box-sizing: border-box;
-			padding: 8px; border-radius: 8px; border: 1px solid #d2d2d7;
+			padding: 9px 10px; border-radius: var(--radius-control, 11px);
+			border: 1px solid var(--field-border, #dfe3ee);
+			background: var(--field-bg, #f7f8fc); color: var(--color-label, #111827);
 			font-size: 13px; font-family: inherit;
+		}
+		.admin-form-row input:focus, .admin-form-row textarea:focus, .admin-form-row select:focus {
+			outline: none; background: var(--field-focus, #fff);
+			border-color: var(--color-accent, #4f46e5);
+			box-shadow: 0 0 0 3px var(--color-accent-soft, #eef2ff);
 		}
 		.admin-form-row textarea { min-height: 88px; resize: vertical; }
 		.admin-form-row input[type="checkbox"] { width: auto; }
 		.admin-form-full { grid-column: 1 / -1; }
+		/* Claim / trust panels reuse .app-dialog but stack vertically. */
+		.app-dialog > input, .app-dialog > .claim-token-input {
+			width: 100%; box-sizing: border-box; margin: 16px 0 0;
+			padding: 11px 12px; border: 1px solid var(--field-border, #dfe3ee);
+			border-radius: var(--radius-control, 11px);
+			background: var(--field-bg, #f7f8fc); color: var(--color-label, #111827);
+			font: inherit; font-size: 14px;
+		}
+		.app-dialog > .claim-token-input:focus {
+			outline: none; background: var(--field-focus, #fff);
+			border-color: var(--color-accent, #4f46e5);
+			box-shadow: 0 0 0 3px var(--color-accent-soft, #eef2ff);
+		}
+		.app-dialog > button.app-dialog-btn { display: block; width: 100%; margin-top: 12px; }
 	`;
 	document.head.appendChild(style);
 }
@@ -388,23 +412,23 @@ export async function maybePromptClaim() {
 
 	const panel = document.createElement('div');
 	panel.id = 'claim-panel';
+	panel.className = 'app-dialog';
 	panel.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147482999;'
-		+ 'width:min(420px,calc(100vw - 32px));padding:24px;border-radius:18px;background:#fff;'
-		+ 'box-shadow:0 24px 64px rgba(0,0,0,.22);font-family:inherit;color:#101828';
+		+ 'width:min(420px,calc(100vw - 32px));box-sizing:border-box';
 	const title = document.createElement('h2');
 	title.textContent = t('claim.panel_title', 'Claim this node');
-	title.style.cssText = 'margin:0 0 8px;font-size:19px';
+	title.style.cssText = 'margin:0 0 8px;font-size:18px;letter-spacing:-.02em';
 	const desc = document.createElement('p');
+	desc.className = 'app-dialog-message';
 	desc.textContent = t('claim.panel_desc', 'Paste the claim token printed by deploy.cmd, or the CLAIM_TOKEN you set in Cloudflare.');
-	desc.style.cssText = 'margin:0 0 14px;font-size:13px;line-height:1.55;color:#667085';
 	const input = document.createElement('input');
 	input.type = 'text';
+	input.className = 'claim-token-input';
 	input.placeholder = t('claim.panel_input', 'Claim token');
-	input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d0d5dd;border-radius:10px;font:inherit;font-size:14px';
 	const button = document.createElement('button');
 	button.type = 'button';
+	button.className = 'app-dialog-btn app-dialog-btn-primary';
 	button.textContent = t('claim.panel_button', 'Claim node');
-	button.style.cssText = 'margin-top:12px;border:0;border-radius:10px;background:#4f46e5;color:#fff;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer';
 	button.onclick = () => {
 		const token = input.value.trim();
 		if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
@@ -415,8 +439,9 @@ export async function maybePromptClaim() {
 		window.location.reload();
 	};
 	const hint = document.createElement('p');
+	hint.className = 'app-dialog-message';
 	hint.textContent = t('claim.panel_hint', 'Nobody else can claim this node until you do.');
-	hint.style.cssText = 'margin:12px 0 0;font-size:12px;color:#667085';
+	hint.style.cssText = 'margin-top:12px;font-size:12px';
 	panel.append(title, desc, input, button, hint);
 	document.body.appendChild(panel);
 }

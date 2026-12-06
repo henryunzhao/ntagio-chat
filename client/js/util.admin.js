@@ -167,8 +167,7 @@ function tagsBlock(tags) {
 		'Links are rebuilt from your master seed, so you can show any tag again after a new phone or a cleared browser. Resetting a link invalidates the printed sticker.');
 	wrap.appendChild(note);
 	if (!hasMasterSeed()) {
-		const warn = el('div', 'settings-item-desc');
-		warn.style.color = '#b3261e';
+		const warn = el('div', 'settings-item-desc ui-warn');
 		warn.textContent = t('admin.seed_missing',
 			'No master seed on this device. Back up your owner file before creating tags.');
 		wrap.appendChild(warn);
@@ -228,9 +227,7 @@ function tagRow(tag, url, isNew) {
 	title.textContent = tag.label || tag.id;
 	head.appendChild(title);
 
-	const badge = el('span', '');
-	badge.style.cssText = 'font-size:11px;padding:2px 8px;border-radius:999px;background:' +
-		(tag.enabled ? '#e8f5e9' : '#fdecea') + ';color:' + (tag.enabled ? '#1b5e20' : '#b3261e') + ';';
+	const badge = el('span', 'ui-badge ' + (tag.enabled ? 'is-on' : 'is-off'));
 	badge.textContent = tag.enabled ? t('admin.tag_on', 'active') : t('admin.tag_off', 'off');
 	head.appendChild(badge);
 	row.appendChild(head);
@@ -272,20 +269,21 @@ function tagRow(tag, url, isNew) {
 	daysInput.max = '3650';
 	daysInput.value = String(tag.validDays === undefined ? 1 : tag.validDays);
 	daysInput.title = t('admin.valid_days', 'How many days a room stays open (0 = forever)');
-	daysInput.style.cssText = 'width:76px;padding:6px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px;';
+	daysInput.className = 'ui-field ui-field-sm';
+	daysInput.style.width = '90px';
 	controls.appendChild(daysInput);
 
 	const fromInput = document.createElement('input');
 	fromInput.type = 'time';
 	fromInput.value = minutesToTime(tag.openFrom);
 	fromInput.title = t('admin.hours_from', 'Opening time (blank = always open)');
-	fromInput.style.cssText = 'padding:6px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px;';
+	fromInput.className = 'ui-field ui-field-sm';
 	controls.appendChild(fromInput);
 	const toInput = document.createElement('input');
 	toInput.type = 'time';
 	toInput.value = minutesToTime(tag.openTo);
 	toInput.title = t('admin.hours_to', 'Closing time (blank = always open)');
-	toInput.style.cssText = 'padding:6px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px;';
+	toInput.className = 'ui-field ui-field-sm';
 	controls.appendChild(toInput);
 
 	const save = button(t('admin.save', 'Save'));
@@ -316,8 +314,7 @@ function tagRow(tag, url, isNew) {
 		try {
 			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id), 'PUT', { enabled: !tag.enabled });
 			badge.textContent = res.tag.enabled ? t('admin.tag_on', 'active') : t('admin.tag_off', 'off');
-			badge.style.background = res.tag.enabled ? '#e8f5e9' : '#fdecea';
-			badge.style.color = res.tag.enabled ? '#1b5e20' : '#b3261e';
+			badge.className = 'ui-badge ' + (res.tag.enabled ? 'is-on' : 'is-off');
 			toggle.textContent = res.tag.enabled ? t('admin.tag_disable', 'Turn off') : t('admin.tag_enable', 'Turn on');
 			tag.enabled = res.tag.enabled;
 		} catch (e) {
@@ -350,7 +347,7 @@ function tagRow(tag, url, isNew) {
 	controls.appendChild(reset);
 
 	const remove = button(t('admin.tag_delete', 'Delete'));
-	remove.style.background = '#d70015';
+	remove.classList.add('ui-btn-danger');
 	remove.onclick = async () => {
 		const ok = await showConfirm(
 			t('admin.tag_delete_confirm', 'Delete this tag? Links already written to it will stop working.'),
@@ -405,7 +402,8 @@ function backupBlock() {
 	const pass = document.createElement('input');
 	pass.type = 'password';
 	pass.placeholder = t('admin.backup_passphrase', 'Backup passphrase (8+ characters)');
-	pass.style.cssText = 'width:100%;box-sizing:border-box;margin:10px 0;padding:10px 12px;border:1px solid #d0d5dd;border-radius:10px;font:inherit;font-size:14px';
+	pass.className = 'ui-field';
+	pass.style.cssText = 'width:100%;box-sizing:border-box;margin:10px 0';
 	wrap.appendChild(pass);
 
 	const actions = el('div', 'nfc-row');
@@ -513,7 +511,7 @@ function securityBlock(state) {
 	kill.appendChild(killLabel);
 
 	const killBtn = button(state.node.disabled ? t('admin.kill_turn_on', 'Turn node back on') : t('admin.kill_btn', 'Shut this node down'));
-	killBtn.style.background = state.node.disabled ? '#1d1d1f' : '#d70015';
+	killBtn.classList.add(state.node.disabled ? 'ui-btn-neutral' : 'ui-btn-danger');
 	killBtn.onclick = async () => {
 		const turningOff = !state.node.disabled;
 		if (turningOff) {
@@ -531,7 +529,8 @@ function securityBlock(state) {
 				? t('admin.kill_on', 'This node is currently switched off. Nobody can connect.')
 				: t('admin.kill_desc', 'Disconnects everyone immediately and refuses new connections until you switch it back on.');
 			killBtn.textContent = res.disabled ? t('admin.kill_turn_on', 'Turn node back on') : t('admin.kill_btn', 'Shut this node down');
-			killBtn.style.background = res.disabled ? '#1d1d1f' : '#d70015';
+			killBtn.classList.toggle('ui-btn-neutral', res.disabled);
+			killBtn.classList.toggle('ui-btn-danger', !res.disabled);
 		} catch (e) {
 			await showAlert(t('admin.kill_failed', 'Could not change the node state.'));
 		} finally {

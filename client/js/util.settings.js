@@ -260,7 +260,7 @@ function setupSettingsPanel() {
 					<div class="settings-item-desc">${t('settings.room_lifetime_desc', 'After everyone has left, the link stops working after this long. You can always get back in.')}</div>
 				</div>
 				<div class="language-selector" style="display:flex;gap:8px;align-items:center">
-					<input type="number" id="settings-ttl" min="0" max="8760" step="1" value="${ttlHours}" style="width:90px;padding:6px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px">
+					<input type="number" id="settings-ttl" class="ui-field ui-field-sm" min="0" max="8760" step="1" value="${ttlHours}" style="width:90px">
 					<span class="settings-item-desc">${t('settings.hours', 'hours (0 = never)')}</span>
 				</div>
 			</div>
@@ -269,7 +269,7 @@ function setupSettingsPanel() {
 					<div>${t('settings.close_room', 'Close room')}</div>
 					<div class="settings-item-desc">${t('settings.close_room_desc', 'Disconnects everyone now. The link stays closed until you open the room again.')}</div>
 				</div>
-				<button type="button" id="settings-close-room" class="nfc-copy-btn" style="background:#d70015">${t('settings.close_room_btn', 'Close')}</button>
+				<button type="button" id="settings-close-room" class="nfc-copy-btn ui-btn-danger">${t('settings.close_room_btn', 'Close')}</button>
 			</div>
 		</div>` : ''}
 
@@ -298,7 +298,7 @@ function setupSettingsPanel() {
 				<label class="admin-form-label" for="settings-report-plain">${t('report.plain', 'Exact text')}</label>
 				<textarea id="settings-report-plain" class="bottle-field" maxlength="500" placeholder="${t('report.plain_placeholder', 'Only fill this if you want the owner to see the exact text.')}"></textarea>
 				<div></div>
-				<button type="button" id="settings-report" class="nfc-copy-btn admin-form-full" style="background:#8e8e93">${t('settings.report_btn', 'Report')}</button>
+				<button type="button" id="settings-report" class="nfc-copy-btn admin-form-full ui-btn-neutral">${t('settings.report_btn', 'Report')}</button>
 			</div>
 		</div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);

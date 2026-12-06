@@ -215,6 +215,25 @@ async function main() {
 		}
 	});
 
+	await check('settings panels use themed surfaces instead of white boxes', () => {
+		const nfc = fs.readFileSync(new URL('../client/js/util.nfc.js', import.meta.url), 'utf8');
+		if (/background:#fff/.test(nfc) || /background: #fff;/.test(nfc)) {
+			throw new Error('nfc panels must not hardcode a white background');
+		}
+		const admin = fs.readFileSync(new URL('../client/js/util.admin.js', import.meta.url), 'utf8');
+		if (/#d2d2d7|#d70015|#e8f5e9|#fdecea/.test(admin)) {
+			throw new Error('admin inline colors must use shared design classes');
+		}
+		const bottle = fs.readFileSync(new URL('../client/js/util.bottle.js', import.meta.url), 'utf8');
+		if (!/var\(--panel-bg/.test(bottle)) {
+			throw new Error('bottle card must use the themed panel surface');
+		}
+		const css = fs.readFileSync(new URL('../client/css/modern.css', import.meta.url), 'utf8');
+		for (const cls of ['.ui-badge', '.ui-field', '.ui-btn-danger', '.ui-warn']) {
+			if (!css.includes(cls)) throw new Error('missing shared class ' + cls);
+		}
+	});
+
 	console.log('ALL PASS: ' + passed + ' passed, 0 failed');
 }
 

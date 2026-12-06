@@ -188,9 +188,12 @@ const OVERLAY_ID = 'bottle-overlay';
 const CSS = `
 .bottle-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
   padding:16px;background:rgba(9,14,28,.55);backdrop-filter:blur(6px);font-family:inherit}
-.bottle-card{width:100%;max-width:480px;max-height:90vh;overflow:auto;background:var(--surface,#fff);
-  color:var(--ink,#101828);border-radius:20px;padding:22px;box-shadow:0 24px 64px rgba(0,0,0,.28);
-  border:1px solid var(--line,#e4e7ec)}
+.bottle-card{width:100%;max-width:480px;max-height:90vh;overflow:auto;
+  background:var(--panel-bg,var(--color-surface,#fff));
+  -webkit-backdrop-filter:var(--panel-blur);backdrop-filter:var(--panel-blur);
+  color:var(--color-label,var(--ink,#101828));border-radius:var(--radius-card,20px);padding:22px;
+  box-shadow:var(--shadow-floating,0 24px 64px rgba(0,0,0,.28));
+  border:1px solid var(--panel-border,var(--line,#e4e7ec))}
 .bottle-card h2{margin:0 0 6px;font-size:20px}
 .bottle-card p{margin:0 0 14px;font-size:13px;line-height:1.55;color:var(--ink-3,#667085)}
 .bottle-hop{border-left:3px solid var(--accent,#4f46e5);padding:8px 0 8px 12px;margin:12px 0;
@@ -198,8 +201,9 @@ const CSS = `
 .bottle-hop-name{font-size:12px;font-weight:600;margin-bottom:5px;color:var(--accent-ink,#3730a3)}
 .bottle-hop-text{font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .bottle-hop-time{font-size:11px;color:var(--ink-3,#667085);margin-top:6px}
-.bottle-field{width:100%;box-sizing:border-box;border:1px solid var(--line,#e4e7ec);border-radius:10px;
-  padding:10px 12px;font:inherit;font-size:14px;background:var(--surface,#fff);color:var(--ink,#101828);margin-bottom:10px}
+.bottle-field{width:100%;box-sizing:border-box;border:1px solid var(--field-border,#dfe3ee);border-radius:var(--radius-control,10px);
+  padding:10px 12px;font:inherit;font-size:14px;background:var(--field-bg,#f7f8fc);color:var(--color-label,var(--ink,#101828));margin-bottom:10px}
+.bottle-field:focus{background:var(--field-focus,#fff);border-color:var(--color-accent,#4f46e5)}
 .bottle-field:focus{outline:2px solid var(--accent,#4f46e5);outline-offset:1px}
 textarea.bottle-field{min-height:120px;resize:vertical}
 .bottle-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}

@@ -29,6 +29,19 @@
 	--chat-input-border-radius: 14px;
 	--chat-input-inner-padding: 1rem;
 	--surface-color: #ffffff;
+	/* Shared surface treatment for panels, popovers and dialogs. Everything
+	   floats on the same tinted glass so nothing reads as a white hole. */
+	--panel-bg: rgba(255, 255, 255, .82);
+	--panel-blur: saturate(180%) blur(22px);
+	--panel-border: rgba(255, 255, 255, .9);
+	--field-bg: #f7f8fc;
+	--field-border: #dfe3ee;
+	--field-focus: #ffffff;
+	--muted-label: #8a93a5;
+	--danger-bg: #fff1f3;
+	--danger-text: #d61f45;
+	--success-bg: #e7f6ee;
+	--success-text: #1a7f4b;
 }
 
 /* ---------------- Global polish ---------------- */
@@ -403,12 +416,113 @@ body {
 
 /* ---------------- Settings ---------------- */
 
-.settings-header { min-height: 64px; padding: 0 18px; }
-.settings-title { font-size: 15px; font-weight: 700; }
-.settings-section-title { font-size: 11px; color: #9aa1ad; }
-.settings-item { font-size: 13.5px; }
+/* The settings drawer uses the same tinted glass as the rest of the shell,
+   with grouped cards instead of a flat list of white rows. */
+.settings-sidebar {
+	background: var(--panel-bg);
+	-webkit-backdrop-filter: var(--panel-blur);
+	backdrop-filter: var(--panel-blur);
+}
+.settings-header { min-height: 68px; padding: 0 20px; }
+.settings-title { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+
+.settings-content { padding: 20px 18px 40px; }
+
+.settings-section {
+	background: var(--color-surface);
+	border: 1px solid var(--color-separator);
+	border-radius: var(--radius-card);
+	box-shadow: var(--shadow-control);
+	padding: 16px;
+	margin-bottom: 14px;
+}
+
+.settings-section-title {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: .08em;
+	color: var(--muted-label);
+	margin: 0 0 12px;
+	padding: 0 2px;
+}
+
+.settings-item {
+	font-size: 13.5px;
+	padding: 11px 0;
+	margin: 0;
+	border-bottom: 1px solid var(--color-separator);
+}
+.settings-item:last-child { border-bottom: 0; }
+.settings-item:first-child { padding-top: 0; }
+
 .settings-item-description,
-.settings-item-desc { font-size: 12px; color: #9aa1ad; line-height: 1.5; margin-top: 3px; }
+.settings-item-desc {
+	font-size: 12px;
+	color: var(--muted-label);
+	line-height: 1.5;
+	margin-top: 4px;
+}
+
+/* Consistent controls inside settings cards */
+.settings-section select,
+.settings-section input[type="text"],
+.settings-section input[type="number"],
+.settings-section textarea {
+	border: 1px solid var(--field-border);
+	background: var(--field-bg);
+	border-radius: var(--radius-control);
+}
+.settings-section select:focus,
+.settings-section input:focus,
+.settings-section textarea:focus {
+	outline: none;
+	background: var(--field-focus);
+	border-color: var(--color-accent);
+	box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+/* Status pills shared by tag rows and admin lists */
+.ui-badge {
+	display: inline-flex;
+	align-items: center;
+	font-size: 11px;
+	font-weight: 650;
+	padding: 3px 10px;
+	border-radius: var(--radius-pill);
+	line-height: 1.4;
+}
+.ui-badge.is-on { background: var(--success-bg); color: var(--success-text); }
+.ui-badge.is-off { background: var(--danger-bg); color: var(--danger-text); }
+
+/* Destructive / neutral actions use the same shape as primary buttons */
+.ui-btn-danger {
+	background: var(--danger-text) !important;
+	color: #fff !important;
+}
+.ui-btn-neutral {
+	background: #8e8e93 !important;
+	color: #fff !important;
+}
+
+/* Shared text field used by admin forms (backup passphrase, tag hours). */
+.ui-field {
+	padding: 10px 12px;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	background: var(--field-bg);
+	color: var(--color-label);
+	font: inherit;
+	font-size: 14px;
+}
+.ui-field-sm { padding: 7px 9px; font-size: 13px; }
+.ui-field:focus {
+	outline: none;
+	background: var(--field-focus);
+	border-color: var(--color-accent);
+	box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+.ui-warn { color: var(--danger-text) !important; }
 
 /* My-avatar editor: compact segmented buttons, no native select box */
 .avatar-self-item { display: flex; align-items: center; gap: 12px; }
@@ -700,10 +814,12 @@ body {
 	width: min(380px, 100%);
 	box-sizing: border-box;
 	padding: 24px;
-	border: 1px solid var(--color-separator);
+	border: 1px solid var(--panel-border, var(--color-separator));
 	border-radius: var(--radius-card);
 	box-shadow: var(--shadow-floating);
-	background: var(--color-surface);
+	background: var(--panel-bg, var(--color-surface));
+	-webkit-backdrop-filter: var(--panel-blur);
+	backdrop-filter: var(--panel-blur);
 	color: var(--color-label);
 	transform: translateY(8px) scale(.98);
 	transition: transform .18s ease;
