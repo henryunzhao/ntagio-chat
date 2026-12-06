@@ -13,6 +13,7 @@
 // Everything after "#" stays in the browser and is never sent to the server.
 
 import { t } from './util.i18n.js';
+import { showConfirm } from './util.dialog.js';
 import { isValidOwnerSecret, saveOwnerSecret } from './util.roomkeys.js';
 import { getMasterSeed } from './util.seed.js';
 import {
@@ -198,8 +199,31 @@ export function bindDeniedBanner() {
 	window.addEventListener('nodecrypt:room-denied', (e) => {
 		showBanner((e && e.detail && e.detail.text) || t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.'));
 	});
-	window.addEventListener('nodecrypt:key-mismatch', () => {
+	window.addEventListener('nodecrypt:key-mismatch', (e) => {
 		showBanner(t('system.key_changed_short', 'The node security key changed, so the connection was refused.'));
+		offerTrustNewKey((e && e.detail) || {});
+	});
+}
+
+// A reinstalled node has a new key. Pinning protected the visitor, but a
+// visitor who knows the owner must have a way out of the lock. The admin panel
+// already has a retrust button; this prompt is the in-the-moment path for
+// anyone who is not sitting in Settings when the connection is refused.
+const SERVER_KEY_STORAGE = 'nodecrypt_server_key_fp';
+
+export function offerTrustNewKey(info) {
+	const got = info && typeof info.got === 'string' ? info.got : '';
+	if (!/^[0-9a-f]{64}$/.test(got)) return;
+	const fp = t('trust.fp', 'New key fingerprint: {fp}').replace('{fp}', got.slice(0, 32) + '…');
+	const message = t('system.key_changed', 'This node is presenting a different security key than before. The connection was refused to protect you. If you are the owner and just redeployed, open Settings → Node administration → Trust this node again on this device.') + '\n\n' + fp;
+	showConfirm(message, {
+		title: t('trust.title', 'Trust this node again?'),
+		confirmText: t('trust.btn', 'Trust the new key'),
+		cancelText: t('trust.cancel', 'Not now')
+	}).then((accepted) => {
+		if (!accepted) return;
+		try { localStorage.setItem(SERVER_KEY_STORAGE, got); } catch (err) { /* private mode */ }
+		showBanner(t('trust.done', 'New key accepted. Please try again.'));
 	});
 }
 

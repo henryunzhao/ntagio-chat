@@ -177,6 +177,44 @@ async function main() {
 		}
 	});
 
+	await check('bundle workflow gates forks as well as the upstream repo', () => {
+		const s = fs.readFileSync(new URL('../.github/workflows/portable-bundle.yml', import.meta.url), 'utf8');
+		if (!/github\.repository == 'henryunzhao\/ntagio-chat' && !github\.event\.repository\.fork/.test(s)) {
+			throw new Error('workflow must keep both upstream and fork gates');
+		}
+		if (!/workflow_dispatch:/.test(s) || !/push:/.test(s)) {
+			throw new Error('workflow must keep both manual and push triggers');
+		}
+	});
+
+	await check('claim token stays spent across RESET_OWNER', () => {
+		const s = fs.readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+		if (!/sha256Hex\('claim\|' \+ claimToken\)/.test(s)) {
+			throw new Error('claim token must be hashed with a domain prefix');
+		}
+		if (!/usedClaims/.test(s) || !/claim_token_used/.test(s)) {
+			throw new Error('used claim tokens must be remembered and rejected');
+		}
+		if (!/used\.slice\(-20\)/.test(s)) {
+			throw new Error('used claim list must be bounded');
+		}
+	});
+
+	await check('key change offers a themed trust prompt in all five languages', () => {
+		const nfc = fs.readFileSync(new URL('../client/js/util.nfc.js', import.meta.url), 'utf8');
+		if (!/showConfirm\(/.test(nfc) || !/offerTrustNewKey\(/.test(nfc)) {
+			throw new Error('key mismatch must offer a themed confirm dialog');
+		}
+		if (/id\s*=\s*['\"]trust-prompt|className\s*=\s*['\"]trust-prompt/.test(nfc)) {
+			throw new Error('trust prompt must not use a hand-rolled white overlay');
+		}
+		const i18n = fs.readFileSync(new URL('../client/js/util.i18n.js', import.meta.url), 'utf8');
+		for (const key of ['trust.title', 'trust.btn', 'trust.cancel', 'trust.done', 'trust.fp']) {
+			const count = i18n.split("'" + key + "'").length - 1;
+			if (count !== 5) throw new Error(key + ' must appear once in each of five languages, got ' + count);
+		}
+	});
+
 	console.log('ALL PASS: ' + passed + ' passed, 0 failed');
 }
 

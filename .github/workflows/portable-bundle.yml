@@ -47,7 +47,10 @@ env:
 
 jobs:
   rebuild:
-    if: github.repository == 'henryunzhao/ntagio-chat'
+    # Only the upstream repo owns the permanent base asset. The fork check is
+    # redundant today but kept as a second gate if the repo is ever renamed or
+    # transferred, so a buyer fork can never run (and fail) this workflow.
+    if: github.repository == 'henryunzhao/ntagio-chat' && !github.event.repository.fork
     runs-on: ubuntu-latest
 
     steps:

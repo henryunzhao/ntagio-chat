@@ -529,6 +529,8 @@ export class ChatRoom {
 	// Redeem the deploy-time token for a brand new owner secret. Keeping the
 	// token as the owner secret made it a permanent bearer credential; here it
 	// is only ever compared with a hash and then discarded.
+	// A spent token stays spent even if RESET_OWNER clears the node: to take a
+	// node back the operator must set BOTH a new CLAIM_TOKEN and RESET_OWNER.
 	async handleClaim(token) {
 		const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 		if (!claimToken) return json({ ok: false, error: 'claim_token_required' }, 403);
@@ -537,14 +539,23 @@ export class ChatRoom {
 			return json({ ok: false, error: 'bad_claim_token' }, 403);
 		}
 
-		const node = await this.loadNode();
-		if (node.ownerHash) return json({ ok: false, error: 'already_claimed' }, 409);
+		this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
+			const usedKey = sha256Hex('claim|' + claimToken);
+			const used = (await this.state.storage.get('usedClaims')) || [];
+			if (used.includes(usedKey)) return json({ ok: false, error: 'claim_token_used' }, 403);
 
-		const ownerSecret = randomId(24);
-		node.ownerHash = sha256Hex(ownerSecret);
-		node.claimMode = 'exchanged';
-		await this.state.storage.put('node', node);
-		return json({ ok: true, ownerSecret });
+			const node = await this.loadNode();
+			if (node.ownerHash) return json({ ok: false, error: 'already_claimed' }, 409);
+
+			const ownerSecret = randomId(24);
+			node.ownerHash = sha256Hex(ownerSecret);
+			node.claimMode = 'exchanged';
+			await this.state.storage.put('node', node);
+			used.push(usedKey);
+			await this.state.storage.put('usedClaims', used.slice(-20));
+			return json({ ok: true, ownerSecret });
+		});
+		return this.nodeLock;
 	}
 
 	async loadNode() {
@@ -575,6 +586,7 @@ export class ChatRoom {
 
 			const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 			let issuedOwnerSecret = null;
+			let usedKey = null;
 			if (claimToken) {
 				// The token is only redeemed, never stored. The real owner proof
 				// is a fresh random secret generated here and handed back once
@@ -582,6 +594,11 @@ export class ChatRoom {
 				// owner secret made it a permanent bearer credential.
 				if (!safeEqual(sha256Hex(claimToken) || '', secretHash)) {
 					return { isOwner: false, claimed: false, reason: 'bad_claim_token' };
+				}
+				usedKey = sha256Hex('claim|' + claimToken);
+				const used = (await this.state.storage.get('usedClaims')) || [];
+				if (used.includes(usedKey)) {
+					return { isOwner: false, claimed: false, reason: 'claim_token_used' };
 				}
 				issuedOwnerSecret = randomId(24);
 				node.ownerHash = sha256Hex(issuedOwnerSecret);
@@ -598,6 +615,11 @@ export class ChatRoom {
 			}
 
 			await this.state.storage.put('node', node);
+			if (usedKey) {
+				const used = (await this.state.storage.get('usedClaims')) || [];
+				used.push(usedKey);
+				await this.state.storage.put('usedClaims', used.slice(-20));
+			}
 			return { isOwner: true, claimed: true, reason: 'claimed', issuedOwnerSecret };
 		});
 		return this.nodeLock;
