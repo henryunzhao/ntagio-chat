@@ -847,6 +847,8 @@ export class ChatRoom {
 
 		const tagId = isString(decrypted.t) ? decrypted.t : '';
 		const claimedDayIndex = (decrypted.i === undefined || decrypted.i === null) ? null : Number(decrypted.i);
+		// Older stickers carry no &v= and are treated as version 1.
+		const claimedVersion = (decrypted.v === undefined || decrypted.v === null) ? 1 : Number(decrypted.v);
 		let tag = null;
 
 		if (tagId) {
@@ -861,6 +863,16 @@ export class ChatRoom {
 			if (!tag.enabled) {
 				clearJoining();
 				this.denyJoin(clientId, 4405, 'tag_disabled');
+				return;
+			}
+			// A "Reset link" bumps the version. A sticker printed before the
+			// reset carries an older &v= and must no longer be accepted, even
+			// if a modified client ignores its own version check.
+			if (!Number.isInteger(claimedVersion) || claimedVersion < 1 || claimedVersion > 9999 ||
+				claimedVersion !== (Number(tag.version) || 1)) {
+				clearJoining();
+				logEvent('join-tag-version', String(tagId).slice(0, 8), 'info');
+				this.denyJoin(clientId, 4412, 'tag_link_reset');
 				return;
 			}
 			// The room hash must be the one this tag maps to, otherwise anyone

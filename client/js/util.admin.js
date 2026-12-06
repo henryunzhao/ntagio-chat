@@ -113,19 +113,20 @@ function brandBlock(currentBrand) {
 
 	const inputs = {};
 	for (const [key, label, placeholder] of fields) {
-		const row = el('div', 'settings-item');
-		const lab = el('div', 'settings-item-label');
-		const title = el('div', '');
-		title.textContent = label;
-		lab.appendChild(title);
-		row.appendChild(lab);
-
+		// A two-column grid instead of .settings-item's horizontal flex keeps
+		// Chinese labels on one line even when the input is 100% wide.
+		const row = el('div', 'admin-form-row');
 		const input = document.createElement('input');
 		input.type = 'text';
+		input.id = 'admin-brand-' + key;
 		input.value = currentBrand[key] || '';
 		input.placeholder = placeholder;
 		input.maxLength = 400;
-		input.style.cssText = 'width:100%;margin-top:6px;padding:8px;border-radius:8px;border:1px solid #d2d2d7;font-size:13px;font-family:inherit;';
+
+		const lab = el('label', 'admin-form-label');
+		lab.htmlFor = input.id;
+		lab.textContent = label;
+		row.appendChild(lab);
 		row.appendChild(input);
 		inputs[key] = input;
 		wrap.appendChild(row);
@@ -198,7 +199,7 @@ function tagsBlock(tags) {
 				rotateHour: 0,
 				version
 			});
-			const url = buildTagLink(tagId, tagKey);
+			const url = buildTagLink(tagId, tagKey, undefined, version);
 			list.appendChild(tagRow(res.tag, url, true));
 			await showAlert(
 				t('admin.tag_created', 'Tag created. Write this link to your NFC tag:') + '\n\n' + url
@@ -244,7 +245,7 @@ function tagRow(tag, url, isNew) {
 	row.appendChild(link);
 	if (!url) {
 		deriveTagKey(getMasterSeed(), tag.id, tag.version || 1)
-			.then(key => { link.textContent = buildTagLink(tag.id, key); })
+			.then(key => { link.textContent = buildTagLink(tag.id, key, undefined, tag.version || 1); })
 			.catch(() => { link.textContent = t('admin.link_failed', 'Import your owner backup to rebuild this link.'); });
 	}
 
@@ -338,7 +339,7 @@ function tagRow(tag, url, isNew) {
 		try {
 			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id) + '/reset', 'POST', {});
 			tag.version = res.tag.version;
-			link.textContent = buildTagLink(tag.id, await deriveTagKey(getMasterSeed(), tag.id, tag.version));
+			link.textContent = buildTagLink(tag.id, await deriveTagKey(getMasterSeed(), tag.id, tag.version), undefined, tag.version);
 			await showAlert(t('admin.tag_reset_done', 'Link reset. Rewrite this sticker before using it again.'));
 		} catch (e) {
 			await showAlert(t('admin.tag_reset_failed', 'Could not reset this link.'));

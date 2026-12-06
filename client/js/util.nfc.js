@@ -14,9 +14,10 @@
 
 import { t } from './util.i18n.js';
 import { isValidOwnerSecret, saveOwnerSecret } from './util.roomkeys.js';
+import { getMasterSeed } from './util.seed.js';
 import {
 	parseTagHash, buildTagLink, fetchTagInfo, localDayIndex,
-	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom
+	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom, deriveTagKey
 } from './util.tags.js';
 
 const MAX_FIELD = 15;        // must match the login form maxlength
@@ -36,7 +37,7 @@ const URI_PREFIXES = [
 let stylesInjected = false;
 let deniedListenerBound = false;
 
-function injectStyles() {
+export function injectStyles() {
 	if (stylesInjected) return;
 	stylesInjected = true;
 	const style = document.createElement('style');
@@ -69,8 +70,34 @@ function injectStyles() {
 			margin-top: 10px; display: flex; justify-content: center;
 			background: #fff; padding: 10px; border-radius: 8px;
 		}
+		/* The author rule above wins over the UA [hidden] rule. Without this,
+		   "Hide QR code" updates the attribute but the code stays visible. */
+		.nfc-qr[hidden] { display: none; }
 		.nfc-qr canvas, .nfc-qr svg { max-width: 220px; height: auto; }
 		.nfc-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+		/* Long fingerprints and links must wrap on a narrow phone screen. */
+		.settings-item-desc, .settings-item-description {
+			overflow-wrap: anywhere; word-break: break-word;
+			font-size: 0.85rem; color: var(--color-label-secondary, #667085);
+			margin-top: 4px;
+		}
+		/* Admin forms: a two-column grid stops labels collapsing to one
+		   character per line when a 100%-width input is a flex sibling. */
+		.admin-form-row {
+			display: grid; grid-template-columns: minmax(96px, 128px) minmax(0, 1fr);
+			gap: 6px 12px; align-items: start; margin-bottom: 12px;
+		}
+		.admin-form-row > label, .admin-form-row > .admin-form-label {
+			word-break: keep-all; font-size: 0.9rem; padding-top: 8px;
+		}
+		.admin-form-row input, .admin-form-row textarea, .admin-form-row select {
+			min-width: 0; width: 100%; box-sizing: border-box;
+			padding: 8px; border-radius: 8px; border: 1px solid #d2d2d7;
+			font-size: 13px; font-family: inherit;
+		}
+		.admin-form-row textarea { min-height: 88px; resize: vertical; }
+		.admin-form-row input[type="checkbox"] { width: auto; }
+		.admin-form-full { grid-column: 1 / -1; }
 	`;
 	document.head.appendChild(style);
 }
@@ -270,6 +297,16 @@ async function joinFromTag(tagData) {
 	const tag = info.tag;
 	const dayIndex = tag.mode === 'fixed' ? null : tag.dayIndex;
 
+	// A reset link increments the tag version. A sticker printed before the
+	// reset carries the old &v= and must stop working.
+	const currentVersion = Number(tag.version) || 1;
+	if (currentVersion !== (tagData.version || 1)) {
+		if (banner) banner.textContent = t('system.tag_link_reset',
+			'This sticker was reset by the owner. Ask for a new sticker.');
+		if (loginContainer) loginContainer.style.display = '';
+		return false;
+	}
+
 	if (tag.hoursOpen === false) {
 		if (banner) banner.textContent = t('system.tag_closed_hours',
 			'This table is outside opening hours. Please come back during business hours.');
@@ -427,20 +464,49 @@ export async function renderQr(container, text) {
 // Chrome on Android can write an NDEF URI record directly, which removes the
 // "install NFC Tools first" step for most buyers. Everything else falls back to
 // copying the link.
+// Web NFC is Android Chrome only, and requires a secure context in a top-level
+// browsing context. Checking only for NDEFReader produced false positives in
+// WeChat's X5 webview, iOS and desktop browsers — the button then failed with a
+// misleading "not supported" message after the tap.
 export function webNfcSupported() {
-	return typeof window !== 'undefined' && 'NDEFReader' in window;
+	if (typeof window === 'undefined' || !('NDEFReader' in window)) return false;
+	if (window.isSecureContext === false) return false;
+	try {
+		if (window.self !== window.top) return false;
+	} catch (e) {
+		return false; // cross-origin frame
+	}
+	return true;
+}
+
+// A reason code the UI can turn into an actionable message.
+export function webNfcUnsupportedReason() {
+	if (typeof window === 'undefined') return 'unsupported';
+	if (!('NDEFReader' in window)) return 'no_api';
+	if (window.isSecureContext === false) return 'insecure';
+	try {
+		if (window.self !== window.top) return 'framed';
+	} catch (e) {
+		return 'framed';
+	}
+	return null;
 }
 
 export async function writeTagWithWebNfc(url) {
-	if (!webNfcSupported()) {
-		return { ok: false, reason: 'unsupported' };
-	}
+	const reason = webNfcUnsupportedReason();
+	if (reason) return { ok: false, reason };
 	try {
 		const reader = new window.NDEFReader();
-		await reader.write({ records: [{ recordType: 'url', data: url }] });
+		// overwrite is essential: a factory-prefilled or previously written
+		// tag rejects write() with NotAllowedError when overwrite is false.
+		await reader.write({ records: [{ recordType: 'url', data: url }] }, { overwrite: true });
 		return { ok: true };
 	} catch (e) {
-		return { ok: false, reason: (e && e.name) || 'write_failed', message: (e && e.message) || '' };
+		return {
+			ok: false,
+			reason: (e && e.name) || 'write_failed',
+			message: (e && e.message) || ''
+		};
 	}
 }
 
@@ -449,37 +515,40 @@ export async function writeTagWithWebNfc(url) {
 export function nfcSettingsSectionHtml() {
 	return `
 		<div class="settings-section">
-			<div class="settings-section-title">${t('nfc.title', 'NFC Tap Link')}</div>
-			<div class="settings-item">
-				<div class="settings-item-label">
-					<div>${t('nfc.write_this', 'Write this link to your NFC tag')}</div>
-				</div>
-				<button type="button" id="settings-nfc-copy" class="nfc-copy-btn">${t('nfc.copy', 'Copy')}</button>
-			</div>
-			<div id="settings-nfc-preview" class="nfc-preview">${t('nfc.open_room_first', 'Open a room first.')}</div>
+			<div class="settings-section-title">${t('nfc.sticker_title', 'NFC sticker link')}</div>
+			<div class="settings-item-desc">${t('nfc.sticker_desc', 'Only this link goes on a sticker. The room changes by itself — you never rewrite the tag.')}</div>
 			<div class="nfc-row">
+				<select id="settings-nfc-tag" class="language-select" hidden></select>
+			</div>
+			<div id="settings-nfc-preview" class="nfc-preview">${t('nfc.loading', 'Loading…')}</div>
+			<div class="nfc-row">
+				<button type="button" id="settings-nfc-copy" class="nfc-copy-btn">${t('nfc.copy', 'Copy')}</button>
 				<button type="button" id="settings-nfc-write" class="nfc-copy-btn" hidden>${t('nfc.write_tag', 'Write to tag')}</button>
 				<button type="button" id="settings-nfc-qr" class="nfc-copy-btn">${t('nfc.show_qr', 'Show QR code')}</button>
 			</div>
+			<div class="settings-item-desc" id="settings-nfc-support" style="margin-top:8px"></div>
 			<div id="settings-nfc-qrbox" class="nfc-qr" hidden></div>
-			<div class="settings-item" style="margin-top:14px">
-				<div class="settings-item-label">
-					<div>${t('nfc.owner_link', 'Owner link')}</div>
-					<div class="settings-item-desc">${t('nfc.owner_link_desc', 'Keep it private. Opening it on another phone gives that phone the owner controls.')}</div>
-				</div>
-				<button type="button" id="settings-owner-copy" class="nfc-copy-btn">${t('nfc.copy', 'Copy')}</button>
+		</div>
+		<div class="settings-section">
+			<div class="settings-section-title">${t('nfc.owner_cred_title', 'Owner credential')}</div>
+			<div class="settings-item-desc nfc-warn">${t('nfc.owner_warn', 'Anyone with this credential can administer this node forever. Never write it to a tag or send it to a group.')}</div>
+			<div class="nfc-row">
+				<button type="button" id="settings-owner-copy" class="nfc-copy-btn">${t('nfc.owner_copy', 'Copy owner credential')}</button>
 			</div>
 		</div>
 	`;
 }
 
-export function bindNfcSettings(root) {
+export async function bindNfcSettings(root) {
+	injectStyles();
 	const btn = root ? root.querySelector('#settings-nfc-copy') : null;
 	const ownerBtn = root ? root.querySelector('#settings-owner-copy') : null;
 	const preview = root ? root.querySelector('#settings-nfc-preview') : null;
 	const writeBtn = root ? root.querySelector('#settings-nfc-write') : null;
 	const qrBtn = root ? root.querySelector('#settings-nfc-qr') : null;
 	const qrBox = root ? root.querySelector('#settings-nfc-qrbox') : null;
+	const tagSelect = root ? root.querySelector('#settings-nfc-tag') : null;
+	const support = root ? root.querySelector('#settings-nfc-support') : null;
 	if (!btn || !preview) return;
 
 	const rd = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
@@ -491,40 +560,6 @@ export function bindNfcSettings(root) {
 		preview.textContent = t('nfc.open_room_first2', 'Open a room first, then come back here.');
 		return;
 	}
-
-	// A tag-derived room shows its stable tag link; a classic room shows the
-	// classic link. The tag link is the one that never needs rewriting.
-	// The tag key lives only in the tab that opened the tag link, so a room
-	// reached some other way cannot rebuild it — fall back to the derived
-	// room link rather than printing a link that would never work.
-	const isTagRoom = !!(rd.tag && rd.tag.tagId);
-	const hasTagKey = isTagRoom && !!rd.tag.tagKey;
-	const url = hasTagKey
-		? buildTagLink(rd.tag.tagId, rd.tag.tagKey)
-		: buildNfcLink(rd.roomName, rd.password || '');
-	const budget = nfcLinkBudget(url);
-
-	preview.textContent = '';
-	const lines = document.createElement('div');
-	lines.textContent = url;
-	preview.appendChild(lines);
-
-	const meta = document.createElement('div');
-	meta.style.marginTop = '6px';
-	const bytes = `<b>${budget.tagBytes}</b>`;
-	if (budget.fitsNtag213) {
-		meta.innerHTML = `${bytes} ${t('nfc.bytes_ok', 'tag bytes — fits NTAG213 (144 B) and NTAG215 (504 B).')}`;
-	} else if (budget.fitsNtag215) {
-		meta.innerHTML = `${bytes} ${t('nfc.bytes_215', 'tag bytes —')} <span class="nfc-warn">${t('nfc.use_215', 'too long for NTAG213, use NTAG215')}</span>.`;
-	} else {
-		meta.innerHTML = `${bytes} ${t('nfc.bytes_long', 'tag bytes —')} <span class="nfc-warn">${t('nfc.too_long', 'too long for both tags, shorten the room name')}</span>.`;
-	}
-	preview.appendChild(meta);
-
-	const verify = document.createElement('div');
-	verify.style.marginTop = '6px';
-	verify.textContent = t('nfc.verify', 'After writing, read the tag back with NFC Tools and compare it with the link above.');
-	preview.appendChild(verify);
 
 	const copy = async (text, button) => {
 		try {
@@ -541,40 +576,148 @@ export function bindNfcSettings(root) {
 		setTimeout(() => { button.textContent = t('nfc.copy', 'Copy'); }, 1500);
 	};
 
-	btn.onclick = () => copy(url, btn);
+	// The owner credential is independent of the currently open room and is
+	// deliberately NOT appended to the sticker link any more.
 	if (ownerBtn) {
 		if (rd.ownerSecret) {
-			ownerBtn.onclick = () => copy(url + '&owner=' + encodeURIComponent(rd.ownerSecret), ownerBtn);
+			ownerBtn.onclick = () => copy(rd.ownerSecret, ownerBtn);
 		} else {
 			ownerBtn.disabled = true;
+			ownerBtn.title = t('nfc.owner_need_link', 'Open your owner link to administer this node.');
 		}
 	}
 
-	if (writeBtn) {
-		if (webNfcSupported()) {
-			writeBtn.hidden = false;
-			writeBtn.onclick = async () => {
-				writeBtn.disabled = true;
-				const res = await writeTagWithWebNfc(url);
-				writeBtn.disabled = false;
-				if (res.ok) {
-					writeBtn.textContent = t('nfc.written', 'Written — tap it to test');
-				} else if (res.reason === 'NotAllowedError' || res.reason === 'NotSupportedError') {
-					writeBtn.textContent = t('nfc.write_unsupported', 'Not supported here — copy the link instead');
-				} else {
-					writeBtn.textContent = t('nfc.write_failed', 'Write failed — copy the link instead');
+	// A room opened from a tag carries the key in this tab. Otherwise an owner
+	// can rebuild every sticker link from the master seed + the tag registry.
+	const tags = [];
+	if (rd.tag && rd.tag.tagId && rd.tag.tagKey) {
+		tags.push({ id: rd.tag.tagId, key: rd.tag.tagKey, version: rd.tag.version || 1, label: rd.tag.tagId });
+	} else if (rd.ownerSecret) {
+		try {
+			const res = await fetch('/api/admin/state', {
+				headers: { 'x-owner-secret': rd.ownerSecret },
+				cache: 'no-store'
+			});
+			const data = await res.json();
+			const seed = getMasterSeed();
+			if (res.ok && data && data.ok === true && Array.isArray(data.tags) && seed) {
+				for (const tg of data.tags) {
+					try {
+						tags.push({
+							id: tg.id,
+							key: await deriveTagKey(seed, tg.id, tg.version || 1),
+							version: tg.version || 1,
+							label: tg.label || tg.id
+						});
+					} catch (e) { /* a tag without a derivable key is skipped */ }
 				}
-				setTimeout(() => { writeBtn.textContent = t('nfc.write_tag', 'Write to tag'); }, 4000);
-			};
-		} else {
-			writeBtn.hidden = true;
+			}
+		} catch (e) { /* offline — show the hint below */ }
+	}
+
+	if (!tags.length) {
+		btn.disabled = true;
+		if (writeBtn) writeBtn.hidden = true;
+		if (qrBtn) qrBtn.disabled = true;
+		preview.textContent = t('nfc.no_tag_hint',
+			'No sticker link yet. Create a tag in Node administration, or open the link written on your sticker.');
+		return;
+	}
+
+	if (tagSelect) {
+		tagSelect.textContent = '';
+		for (const tg of tags) {
+			const opt = document.createElement('option');
+			opt.value = tg.id;
+			opt.textContent = tg.label;
+			tagSelect.appendChild(opt);
 		}
+		tagSelect.hidden = tags.length < 2;
+	}
+
+	let currentUrl = '';
+	const resetQr = () => {
+		if (qrBox) qrBox.hidden = true;
+		if (qrBtn) qrBtn.textContent = t('nfc.show_qr', 'Show QR code');
+	};
+
+	const renderTag = () => {
+		const id = tagSelect && !tagSelect.hidden ? tagSelect.value : tags[0].id;
+		const tg = tags.find(x => x.id === id) || tags[0];
+		// The version travels in the link: resetting a link really invalidates
+		// the sticker that was printed before it.
+		currentUrl = buildTagLink(tg.id, tg.key, undefined, tg.version);
+		resetQr();
+
+		preview.textContent = '';
+		const line = document.createElement('div');
+		line.textContent = currentUrl;
+		preview.appendChild(line);
+
+		const budget = nfcLinkBudget(currentUrl);
+		const meta = document.createElement('div');
+		meta.style.marginTop = '6px';
+		if (budget.fitsNtag213) {
+			meta.textContent = `${budget.tagBytes} ` + t('nfc.bytes_ok', 'tag bytes — fits NTAG213 and NTAG215.');
+		} else if (budget.fitsNtag215) {
+			meta.textContent = `${budget.tagBytes} ` + t('nfc.bytes_215', 'tag bytes — fits NTAG215 only.');
+		} else {
+			meta.textContent = `${budget.tagBytes} ` + t('nfc.too_long', 'too long for both tags.');
+		}
+		preview.appendChild(meta);
+
+		const verify = document.createElement('div');
+		verify.style.marginTop = '6px';
+		verify.textContent = t('nfc.verify', 'After writing, read the tag back and compare it with the link above.');
+		preview.appendChild(verify);
+	};
+
+	if (tagSelect) tagSelect.onchange = renderTag;
+	renderTag();
+	btn.onclick = () => copy(currentUrl, btn);
+
+	if (support) {
+		if (webNfcUnsupportedReason()) {
+			support.textContent = t('nfc.nfc_unavailable',
+				'Direct writing needs Android Chrome over HTTPS. Copy the link and use NFC Tools instead.');
+			if (writeBtn) writeBtn.hidden = true;
+		} else {
+			support.textContent = t('nfc.nfc_fallback',
+				'You can also copy the link and write it with the NFC Tools app.');
+			if (writeBtn) writeBtn.hidden = false;
+		}
+	} else if (writeBtn) {
+		writeBtn.hidden = !webNfcSupported();
+	}
+
+	if (writeBtn) {
+		writeBtn.onclick = async () => {
+			writeBtn.disabled = true;
+			const res = await writeTagWithWebNfc(currentUrl);
+			writeBtn.disabled = false;
+			let msg;
+			if (res.ok) {
+				msg = t('nfc.written', 'Written — tap it to test');
+			} else if (res.reason === 'NotAllowedError' || res.reason === 'SecurityError') {
+				msg = t('nfc.write_locked', 'Tag locked or permission denied — use a blank tag or NFC Tools');
+			} else if (res.reason === 'NotSupportedError') {
+				msg = t('nfc.write_unsupported', 'This tag cannot store a URL — use NFC Tools');
+			} else if (res.reason === 'NetworkError') {
+				msg = t('nfc.write_retry', 'Lost contact — hold the tag steady and try again');
+			} else if (['no_api', 'insecure', 'framed', 'unsupported'].indexOf(res.reason) >= 0) {
+				msg = t('nfc.write_unsupported', 'Not supported here — copy the link instead');
+			} else {
+				msg = t('nfc.write_failed', 'Write failed — copy the link instead');
+			}
+			writeBtn.textContent = msg;
+			setTimeout(() => { writeBtn.textContent = t('nfc.write_tag', 'Write to tag'); }, 5000);
+		};
 	}
 
 	if (qrBtn && qrBox) {
 		qrBtn.onclick = async () => {
-			if (!qrBox.hidden) { qrBox.hidden = true; qrBtn.textContent = t('nfc.show_qr', 'Show QR code'); return; }
-			const ok = await renderQr(qrBox, url);
+			if (!qrBox.hidden) { resetQr(); return; }
+			const ok = await renderQr(qrBox, currentUrl);
 			if (ok) {
 				qrBox.hidden = false;
 				qrBtn.textContent = t('nfc.hide_qr', 'Hide QR code');

@@ -1,9 +1,13 @@
 // v4.2 additions: deterministic tag keys, link versions, business hours and
 // encrypted table bottles. Plain Node, no test framework.
 
+import fs from 'node:fs';
 import { tagRoomName, isTagOpen, sanitizeTagInput } from '../worker/config.js';
-import { deriveTagKey } from '../client/js/util.tags.js';
+import { deriveTagKey, buildTagLink, parseTagHash } from '../client/js/util.tags.js';
 import { sealBottleText, openBottleText } from '../client/js/util.tagbottle.js';
+import {
+	webNfcSupported, webNfcUnsupportedReason, writeTagWithWebNfc
+} from '../client/js/util.nfc.js';
 
 let passed = 0;
 async function check(name, fn) {
@@ -69,6 +73,108 @@ async function main() {
 	await check('bottle ciphertext cannot be opened with another key', async () => {
 		const wrong = await openBottleText(k2, wire);
 		if (wrong !== null) throw new Error('wrong key must fail');
+	});
+
+	// --- Sticker link version + Web NFC fixes ---------------------------------
+
+	await check('sticker link carries its version', () => {
+		const url = buildTagLink('tagABC', k1a, 'https://node.example', 3);
+		eq(url, 'https://node.example/#t=tagABC&k=' + k1a + '&v=3', 'versioned link');
+		if (url.indexOf('&owner=') >= 0) throw new Error('owner secret must never be in a sticker link');
+	});
+
+	await check('old stickers without &v= parse as version 1', () => {
+		const parsed = parseTagHash('#t=tagABC&k=' + k1a);
+		eq(parsed && parsed.version, 1, 'default version');
+		const parsed2 = parseTagHash('#t=tagABC&k=' + k1a + '&v=4');
+		eq(parsed2 && parsed2.version, 4, 'explicit version');
+	});
+
+	await check('invalid version strings fall back to 1', () => {
+		const parsed = parseTagHash('#t=tagABC&k=' + k1a + '&v=not-a-number');
+		eq(parsed && parsed.version, 1, 'fallback');
+	});
+
+	await check('server refuses a sticker whose version was reset', () => {
+		const s = fs.readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+		if (!/claimedVersion/.test(s) || !/4412/.test(s)) {
+			throw new Error('server must check the link version and deny with 4412');
+		}
+	});
+
+	const savedWindow = globalThis.window;
+	try {
+		let captured = null;
+		globalThis.window = {
+			isSecureContext: true,
+			NDEFReader: class {
+				write(record, options) {
+					captured = { record, options };
+					return Promise.resolve();
+				}
+			}
+		};
+		globalThis.window.self = globalThis.window;
+		globalThis.window.top = globalThis.window;
+
+		await check('Web NFC capability check needs a top-level secure context', () => {
+			eq(webNfcSupported(), true, 'supported');
+			eq(webNfcUnsupportedReason(), null, 'no reason');
+			globalThis.window.self = {};
+			eq(webNfcSupported(), false, 'framed');
+			eq(webNfcUnsupportedReason(), 'framed', 'framed reason');
+			globalThis.window.self = globalThis.window;
+			globalThis.window.isSecureContext = false;
+			eq(webNfcUnsupportedReason(), 'insecure', 'insecure reason');
+			globalThis.window.isSecureContext = true;
+			delete globalThis.window.NDEFReader;
+			eq(webNfcUnsupportedReason(), 'no_api', 'no api reason');
+		});
+
+		globalThis.window.NDEFReader = class {
+			write(record, options) {
+				captured = { record, options };
+				return Promise.resolve();
+			}
+		};
+		await check('Web NFC write overwrites an existing NDEF record', async () => {
+			const res = await writeTagWithWebNfc('https://node.example/#t=tagABC&k=' + k1a);
+			eq(res.ok, true, 'write ok');
+			if (!captured || !captured.options || captured.options.overwrite !== true) {
+				throw new Error('overwrite:true is required for pre-filled tags');
+			}
+			eq(captured.record.records[0].recordType, 'url', 'URL record');
+		});
+
+		await check('Web NFC errors are classified for the UI', async () => {
+			globalThis.window.NDEFReader = class {
+				write() { const e = new Error('tag full'); e.name = 'NotAllowedError'; throw e; }
+			};
+			const res = await writeTagWithWebNfc('https://node.example/');
+			eq(res.ok, false, 'not ok');
+			eq(res.reason, 'NotAllowedError', 'specific reason');
+		});
+	} finally {
+		if (savedWindow === undefined) delete globalThis.window;
+		else globalThis.window = savedWindow;
+	}
+
+	await check('hidden QR code has a matching CSS rule', () => {
+		const s = fs.readFileSync(new URL('../client/js/util.nfc.js', import.meta.url), 'utf8');
+		if (!/\.nfc-qr\[hidden\]\s*\{\s*display:\s*none/.test(s)) {
+			throw new Error('.nfc-qr[hidden] must override display:flex');
+		}
+	});
+
+	await check('admin forms use a grid instead of a horizontal flex row', () => {
+		const s = fs.readFileSync(new URL('../client/js/util.nfc.js', import.meta.url), 'utf8');
+		if (!/\.admin-form-row\s*\{\s*display:\s*grid/.test(s)) {
+			throw new Error('admin-form-row grid styles missing');
+		}
+		const admin = fs.readFileSync(new URL('../client/js/util.admin.js', import.meta.url), 'utf8');
+		if (!/el\('div', 'admin-form-row'\)/.test(admin)) {
+			throw new Error('brand form still uses settings-item');
+		}
 	});
 
 	console.log('ALL PASS: ' + passed + ' passed, 0 failed');

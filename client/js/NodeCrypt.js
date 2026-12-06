@@ -94,7 +94,10 @@ class NodeCrypt {
 				// Stable-tag mode: the tag id is public and lets the server check
 				// the tag registry; the tag key never leaves the browser.
 				tagId: extra.tagId || '',
-				dayIndex: (extra.dayIndex === undefined || extra.dayIndex === null) ? null : Number(extra.dayIndex)
+				dayIndex: (extra.dayIndex === undefined || extra.dayIndex === null) ? null : Number(extra.dayIndex),
+				// Sent to the server so a reset sticker can be refused even by a
+				// modified client that ignores the link-version check.
+				tagVersion: Math.max(1, Math.min(9999, Number(extra.version) || 1))
 			}
 		} catch (error) {
 			this.logEvent('setCredentials', error, 'error');
@@ -279,7 +282,10 @@ class NodeCrypt {
 					if (this.credentials.deviceId) joinPacket.d = this.credentials.deviceId;
 					// Tag-derived rooms identify themselves so the server can
 					// refuse unregistered tags and expired day windows.
-					if (this.credentials.tagId) joinPacket.t = this.credentials.tagId;
+					if (this.credentials.tagId) {
+						joinPacket.t = this.credentials.tagId;
+						joinPacket.v = this.credentials.tagVersion || 1;
+					}
 					if (this.credentials.dayIndex !== null) joinPacket.i = this.credentials.dayIndex;
 					this.sendMessage(this.encryptServerMessage(joinPacket, this.serverShared));
 					if (this.callbacks.onServerSecured) {
@@ -483,10 +489,11 @@ class NodeCrypt {
 		this.logEvent('onClose', event);
 		this.disconnect();
 		// 4400 bad room, 4403 not on the allow-list, 4404 unknown room/tag,
-		// 4405 tag disabled, 4406 tag day window expired, 4410 closed by its
-		// owner, 4411 expired, 4429 node full, 4430 node disabled by its owner.
+		// 4405 tag disabled, 4406 tag day window expired, 4407 outside opening
+		// hours, 4412 sticker reset, 4410 closed by its owner, 4411 expired,
+		// 4429 node full, 4430 node disabled by its owner.
 		// None of these succeed on a retry.
-		if (event && [4400, 4403, 4404, 4405, 4406, 4410, 4411, 4429, 4430].includes(event.code)) {
+		if (event && [4400, 4403, 4404, 4405, 4406, 4407, 4410, 4411, 4412, 4429, 4430].includes(event.code)) {
 			const denyCode = event.code;
 			this.credentials = null;
 			this.stopReconnect();

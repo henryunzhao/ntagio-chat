@@ -60,6 +60,7 @@ export function tagBottleSectionHtml() {
 			<div class="settings-item-label">
 				<div>${t('bottle.table_write', 'Leave a note for the next guest')}</div>
 				<div class="settings-item-desc">${t('bottle.table_notice', 'Visible to guests at this table · deleted after 72 hours · cannot be taken back')}</div>
+				<div class="settings-item-desc">${t('bottle.table_privacy', 'Encrypted in your browser. The node stores only ciphertext, so the owner cannot filter keywords — they can only delete, block or pause this table.')}</div>
 			</div>
 		</div>
 		<textarea id="tag-bottle-text" class="bottle-field" maxlength="${TEXT_LIMIT}" placeholder="${t('bottle.text_placeholder', 'What would you like to say?')}"></textarea>

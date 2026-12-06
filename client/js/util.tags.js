@@ -59,10 +59,13 @@ export function isValidTagKey(v) {
 //   weekly : new room every 7 days
 export const ROTATION_MODES = ['fixed', 'daily', 'weekly'];
 
-// Build the link that gets written to the tag. This never changes once written.
-export function buildTagLink(tagId, tagKey, base) {
+// Build the link that gets written to the tag. The version is part of the
+// link so that "Reset link" can really invalidate a printed sticker: the
+// server compares it with the tag's current version at join time.
+export function buildTagLink(tagId, tagKey, base, version = 1) {
 	const origin = (base || window.location.origin).replace(/\/+$/, '');
-	return `${origin}/#t=${encodeURIComponent(tagId)}&k=${encodeURIComponent(tagKey)}`;
+	const v = Math.max(1, Math.min(9999, Number(version) || 1));
+	return `${origin}/#t=${encodeURIComponent(tagId)}&k=${encodeURIComponent(tagKey)}&v=${v}`;
 }
 
 // The room name shown to people. It is derived, so it is not secret, but it is
@@ -135,11 +138,17 @@ export function parseTagHash(rawHash) {
 	let name = (params.get('name') || '').trim();
 	if (!name) name = 'Guest_' + Math.random().toString(36).slice(2, 6).toUpperCase();
 
+	// Older stickers have no &v=; they are version 1.
+	const versionRaw = (params.get('v') || '').trim();
+	const version = /^\d{1,4}$/.test(versionRaw)
+		? Math.max(1, Math.min(9999, Number(versionRaw))) : 1;
+
 	// An owner link carries the owner secret so a second device can administer.
 	const ownerRaw = (params.get('owner') || '').trim();
 	return {
 		tagId,
 		tagKey,
+		version,
 		name: name.slice(0, 15),
 		ownerSecret: /^[A-Za-z0-9_-]{16,64}$/.test(ownerRaw) ? ownerRaw : null
 	};

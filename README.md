@@ -125,6 +125,14 @@ notes, rate limited per device, and can be paused or disabled. A 6-hour alarm
 cleans expired data. There is no server-side keyword filtering: moderation is
 the owner's four controls plus opt-in reports.
 
+The owner **can** read notes: open the sticker link in your own browser, enter
+that table, and use **Settings → Table bottle → Pick one up**. The plaintext
+appears in the owner's browser only — it is never stored on the node. There is
+no central moderation inbox in the admin panel; it offers delete, device block,
+pause and opt-in reports instead. This is a deliberate decision: the bottle
+stays end-to-end encrypted and the node owner (the vendor) never holds readable
+content.
+
 ## Links and backup
 
 Sticker links are rebuilt from an independent master seed, not from the claim
@@ -171,6 +179,10 @@ Three suites run with plain Node, no test framework:
   cross-node links.
 - `test/bottle-ui.test.mjs` — every render path runs without throwing, and
   bottle text never goes through `innerHTML`.
+- `test/v42.test.mjs` — link versions, Web NFC overwrite/error classification,
+  reset rejection and the grid layout rules.
+- `test/nfc-ui.test.mjs` — the settings panel shows only a versioned sticker
+  link, the owner credential stays separate, and owners can rebuild every link.
 
 120 assertions, no test framework.
 

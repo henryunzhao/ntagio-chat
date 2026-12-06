@@ -1,6 +1,6 @@
 {
   "name": "nfc-tap-chat",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
   "main": "worker/index.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "build:docker": "vite build",
-    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs"
+    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs"
   },
   "cloudflare": {
     "label": "NFC One-Tap Encrypted Chat (white-label)",

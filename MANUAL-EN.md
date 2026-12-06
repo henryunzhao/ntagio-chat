@@ -253,8 +253,9 @@ hour, so a room does not split in the middle of your working day.
 
 Guests see **Settings → Table bottle** when they arrive through a tag. The
 note is encrypted on their device with the tag key; your Worker stores only
-ciphertext, for at most 72 hours. You can read and delete notes from a browser
-that has the tag key. The Worker and Cloudflare cannot read them, so there is
+ciphertext, for at most 72 hours. To read a note, open the sticker link in your
+own browser and choose Settings → Table bottle → Pick one up. There is no
+central inbox in the admin panel. The Worker and Cloudflare cannot read them, so there is
 no automatic keyword filtering — use the four controls in the admin panel
 (delete one, ban a device hash, pause this table, disable this tag) and opt-in
 reports.
@@ -456,7 +457,8 @@ is not set up on this node". Guests who tap your tag go straight in.
 
 **Who is the owner?** The server checks a secret kept on your device, so a name
 like "Owner" gives nothing. To restore owner powers on another device, copy the
-**Owner link** from **Settings → NFC Tap Link**. Keep that link private.
+**Owner credential** from **Settings → Owner credential**. Keep it private —
+it is not part of the sticker link.
 Opening your own tag on the same device also keeps you the owner.
 
 **Room controls (Settings, owner only)**

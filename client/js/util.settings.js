@@ -20,7 +20,7 @@ import { THEMES, getCurrentTheme, applyTheme } from './util.theme.js';
 import { t, setLanguage, getCurrentLanguage, initI18n, getAvailableLanguages } from './util.i18n.js';
 
 // NFC tap-link block
-import { nfcSettingsSectionHtml, bindNfcSettings } from './util.nfc.js';
+import { nfcSettingsSectionHtml, bindNfcSettings, injectStyles } from './util.nfc.js';
 
 // Buyer admin panel (branding, tags, reports, kill switch)
 import { adminSectionHtml, bindAdminPanel } from './util.admin.js';
@@ -126,6 +126,10 @@ function setupSettingsPanel() {
 	const settingsContent = $id('settings-content');
 	const settingsTitle = $id('settings-title');
 	if (!settingsSidebar || !settingsContent) return;
+
+	// The admin/report forms rely on .admin-form-row and .settings-item-desc;
+	// inject them even for visitors, who can report but cannot open the NFC panel.
+	injectStyles();
 
 	const settings = loadSettings();
 	
@@ -277,22 +281,24 @@ function setupSettingsPanel() {
 
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.report', 'Report a problem')}</div>
-			<div class="settings-item">
-				<div class="settings-item-label">
-					<div>${t('settings.report_desc', 'Report this room to the node owner. Only a fixed reason and the time are sent by default.')}</div>
-				</div>
+			<div class="settings-item-desc">${t('settings.report_desc', 'Report this room to the node owner. Only a fixed reason and the time are sent by default.')}</div>
+			<div class="admin-form-row" style="margin-top:10px">
+				<label class="admin-form-label" for="settings-report-reason">${t('report.reason', 'Reason')}</label>
 				<select id="settings-report-reason" class="language-select">
 					<option value="harassment">${t('report.harassment', 'Harassment')}</option>
 					<option value="advertising">${t('report.advertising', 'Advertising')}</option>
 					<option value="illegal">${t('report.illegal', 'Illegal content')}</option>
 					<option value="other">${t('report.other', 'Other')}</option>
 				</select>
-				<label class="settings-item-desc" style="display:flex;gap:8px;align-items:center;margin:10px 0 6px">
+				<div></div>
+				<label class="settings-item-desc" style="display:flex;gap:8px;align-items:center">
 					<input type="checkbox" id="settings-report-attach">
 					${t('report.attach', 'Attach the exact text (optional, stored in clear text)')}
 				</label>
+				<label class="admin-form-label" for="settings-report-plain">${t('report.plain', 'Exact text')}</label>
 				<textarea id="settings-report-plain" class="bottle-field" maxlength="500" placeholder="${t('report.plain_placeholder', 'Only fill this if you want the owner to see the exact text.')}"></textarea>
-				<button type="button" id="settings-report" class="nfc-copy-btn" style="background:#8e8e93">${t('settings.report_btn', 'Report')}</button>
+				<div></div>
+				<button type="button" id="settings-report" class="nfc-copy-btn admin-form-full" style="background:#8e8e93">${t('settings.report_btn', 'Report')}</button>
 			</div>
 		</div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);

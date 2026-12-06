@@ -109,6 +109,7 @@ function deniedText(code) {
 	if (code === 4405) return t('system.tag_disabled', 'This tag has been switched off by the node owner.');
 	if (code === 4406) return t('system.tag_expired', 'This tag link has expired. Ask the owner for a current one.');
 	if (code === 4407) return t('system.tag_closed_hours', 'This table is outside opening hours. Please come back during business hours.');
+	if (code === 4412) return t('system.tag_link_reset', 'This sticker was reset by the owner. Ask for a new sticker.');
 	if (code === 4430) return t('system.node_disabled', 'This node has been switched off by its owner.');
 	if (code === 4400) return t('system.room_bad', 'This room link is not valid.');
 	return t('system.room_denied', 'This node does not allow that room. Check the room name on your tag.');
@@ -621,7 +622,7 @@ export async function joinTagRoom(userName, tagId, tagKey, dayIndex, onResult, o
 		// The tag key stays in memory on this device only. It is never sent to
 		// the server, but it lets the settings panel show the stable tag link
 		// again, so the buyer can copy it without rewriting the tag.
-		joinRoom(userName, roomName, password, null, onResult, ownerSecret, true, { tagId, dayIndex, tagKey });
+		joinRoom(userName, roomName, password, null, onResult, ownerSecret, true, { tagId, dayIndex, tagKey, version });
 		return true;
 	} catch (e) {
 		if (onResult) onResult(false);

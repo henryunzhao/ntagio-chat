@@ -1,5 +1,38 @@
 # Changelog
 
+## 4.2.1 (sticker link clarity + Web NFC fixes)
+
+- The settings page now shows **one** sticker link: a stable tag link rebuilt
+  from the master seed. The classic room link is no longer presented as a
+  write-to-tag link, and the owner credential moved into its own section with
+  a clear warning. Multi-tag owners get a selector.
+- `writeTagWithWebNfc()` passes `overwrite: true`, so factory-prefilled or
+  previously written tags no longer fail. Capability detection now requires
+  a secure top-level context, and `NotAllowedError` / `NotSupportedError` /
+  `NetworkError` produce distinct, actionable messages instead of "not
+  supported". Copy-and-NFC-Tools remains available as a fallback.
+- Fixed the invisible "Hide QR code" button: `.nfc-qr { display:flex }`
+  overrode the UA `[hidden]` rule; an explicit `.nfc-qr[hidden]` rule now wins.
+- Admin and report forms use a two-column grid instead of a horizontal flex
+  row, so labels no longer collapse to one character per line on a phone.
+  Long fingerprints and links wrap anywhere.
+- **Reset link now really invalidates a printed sticker.** The version is in
+  the link (`&v=`), the client compares it with the server's current version,
+  and the server rejects a mismatch with 4412. Old v1 stickers without `&v=`
+  keep working until reset. Also added 4407 to the close-code list so outside
+  opening hours shows a message.
+- **Decision recorded:** table bottles stay end-to-end encrypted. The node
+  stores only ciphertext, so there is no server-side keyword filtering and no
+  central moderation inbox. The owner can still read a note by opening the
+  sticker link in their own browser; the admin panel offers delete, device
+  block, pause and opt-in reports. This supersedes the earlier "owner-readable
+  for moderation" option — the vendor must never hold readable content.
+- **Engineering follow-up before release:** the bundle workflow now targets a
+  new `v4.2.1` Release, so pushing never overwrites the shipped `v4.2` assets.
+  The accidentally dropped `.gitattributes` and `.dev.vars.example` are
+  restored — CRLF stays locked across checkouts and the Deploy button's
+  `CLAIM_TOKEN` guide stays intact. Neutral asset names are unchanged.
+
 ## 4.2.0 (engineering follow-up)
 
 - Added `.gitattributes` so `deploy.cmd`/`*.bat` always stay CRLF, shell

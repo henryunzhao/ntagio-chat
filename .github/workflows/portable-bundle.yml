@@ -40,7 +40,7 @@ env:
   BASE_TAG: v1.0
   BASE_ASSET: ntagio-portable-v1.0.zip
   # Product asset: neutral name, no vendor prefix.
-  RELEASE_TAG: v4.2
+  RELEASE_TAG: v4.2.1
   ASSET: portable-win.zip
   # Source kit for this release, uploaded next to the product asset.
   SOURCE_ASSET: portable-source.zip
