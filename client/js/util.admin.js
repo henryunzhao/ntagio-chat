@@ -132,7 +132,7 @@ function brandBlock(currentBrand) {
 		wrap.appendChild(row);
 	}
 
-	const save = button(t('admin.brand_save', 'Save brand'));
+	const save = button(t('admin.brand_save', 'Save brand'), 'ui-btn-primary');
 	save.onclick = async () => {
 		save.disabled = true;
 		const payload = {};
@@ -182,7 +182,7 @@ function tagsBlock(tags) {
 	for (const tag of tags) list.appendChild(tagRow(tag));
 	wrap.appendChild(list);
 
-	const create = button(t('admin.tag_create', 'Create a tag'));
+	const create = button(t('admin.tag_create', 'Create a tag'), 'ui-btn-primary');
 	create.onclick = async () => {
 		create.disabled = true;
 		try {
@@ -286,7 +286,7 @@ function tagRow(tag, url, isNew) {
 	toInput.className = 'ui-field ui-field-sm';
 	controls.appendChild(toInput);
 
-	const save = button(t('admin.save', 'Save'));
+	const save = button(t('admin.save', 'Save'), 'ui-btn-primary');
 	save.onclick = async () => {
 		save.disabled = true;
 		try {
@@ -325,7 +325,7 @@ function tagRow(tag, url, isNew) {
 	};
 	controls.appendChild(toggle);
 
-	const reset = button(t('admin.tag_reset', 'Reset link'));
+	const reset = button(t('admin.tag_reset', 'Reset link'), 'ui-btn-danger');
 	reset.onclick = async () => {
 		const ok = await showConfirm(
 			t('admin.tag_reset_confirm', 'Reset this link? The sticker already written must be replaced.'),
@@ -346,7 +346,7 @@ function tagRow(tag, url, isNew) {
 	};
 	controls.appendChild(reset);
 
-	const remove = button(t('admin.tag_delete', 'Delete'));
+	const remove = button(t('admin.tag_delete', 'Delete'), 'ui-btn-danger');
 	remove.classList.add('ui-btn-danger');
 	remove.onclick = async () => {
 		const ok = await showConfirm(
@@ -407,7 +407,7 @@ function backupBlock() {
 	wrap.appendChild(pass);
 
 	const actions = el('div', 'nfc-row');
-	const download = button(t('admin.backup_download', 'Download encrypted backup'));
+	const download = button(t('admin.backup_download', 'Download encrypted backup'), 'ui-btn-primary');
 	download.onclick = async () => {
 		try {
 			const blob = new Blob([await createOwnerBackup(pass.value, {
@@ -581,7 +581,7 @@ function reportsBlock(reports) {
 		wrap.appendChild(row);
 	}
 
-	const clear = button(t('admin.reports_clear', 'Clear all reports'));
+	const clear = button(t('admin.reports_clear', 'Clear all reports'), 'ui-btn-danger');
 	clear.onclick = async () => {
 		const ok = await showConfirm(t('admin.reports_clear_confirm', 'Delete all stored reports?'), { danger: true });
 		if (!ok) return;
@@ -626,10 +626,10 @@ function sectionTitle(text) {
 	return node;
 }
 
-function button(text) {
+function button(text, variant) {
 	const b = document.createElement('button');
 	b.type = 'button';
-	b.className = 'nfc-copy-btn';
+	b.className = 'nfc-copy-btn' + (variant ? ' ' + variant : '');
 	b.textContent = text;
 	return b;
 }

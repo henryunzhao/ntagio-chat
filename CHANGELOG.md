@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.3.0 (owner settings UI/UX redesign)
+
+- **Wider, calmer settings drawer.** The settings panel is now 380px wide
+  (up from 260px), so labels, fields and buttons no longer stack into a
+  cramped single-character column. The mobile breakpoint matches.
+- **Readable descriptions.** Setting descriptions use normal word wrapping
+  instead of breaking into a tall vertical strip of single characters.
+- **Full-width fields, single-column forms.** Admin and owner forms put the
+  label above the control and give inputs the full row width; toggles stay on
+  one line. NFC action rows use a clean two-column grid.
+- **Clear button hierarchy.** Save / Create / Download read as primary
+  actions, Reset / Delete / Clear as destructive actions. Bottle and
+  display-name buttons share the same theme tokens as the rest of the UI,
+  ending the stray purple look.
+- **No more white boxes in settings.** Claim panel, QR area, admin table,
+  bottle cards and dialogs share one themed surface with rounded corners,
+  soft shadows and focus-visible states — consistent with the rest of the
+  app and readable in light and dark themes.
+- Five languages stay in sync; no visual change alters owner workflows or
+  the encrypted transport.
+
 ## 4.2.1 (sticker link clarity + Web NFC fixes)
 
 - The settings page now shows **one** sticker link: a stable tag link rebuilt

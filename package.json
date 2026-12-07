@@ -1,6 +1,6 @@
 {
   "name": "nfc-tap-chat",
-  "version": "4.2.1",
+  "version": "4.3.0",
   "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
   "main": "worker/index.js",
   "scripts": {

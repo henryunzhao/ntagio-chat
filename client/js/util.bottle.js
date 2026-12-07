@@ -206,18 +206,25 @@ const CSS = `
 .bottle-field:focus{background:var(--field-focus,#fff);border-color:var(--color-accent,#4f46e5)}
 .bottle-field:focus{outline:2px solid var(--accent,#4f46e5);outline-offset:1px}
 textarea.bottle-field{min-height:120px;resize:vertical}
-.bottle-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.bottle-btn{border:0;border-radius:10px;padding:10px 16px;font:inherit;font-size:14px;cursor:pointer;
-  background:var(--accent,#4f46e5);color:#fff}
-.bottle-btn.secondary{background:var(--accent-soft,#eef2ff);color:var(--accent-ink,#3730a3)}
+.bottle-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;justify-content:flex-end}
+.bottle-btn{display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--color-accent,#4f46e5);border-radius:var(--radius-control,10px);
+  padding:10px 16px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;
+  background:var(--color-accent,#4f46e5);color:#fff}
+.bottle-btn.secondary{background:var(--color-surface,#fff);color:var(--color-label,#111827);
+  border-color:var(--field-border,#dfe3ee)}
 .bottle-btn:disabled{opacity:.5;cursor:not-allowed}
-.bottle-note{font-size:12px;color:var(--ink-3,#667085);line-height:1.5;margin-top:12px}
-.bottle-count{font-size:11px;color:var(--ink-3,#667085);text-align:right;margin-top:-6px}
-.bottle-close{float:right;border:0;background:none;color:var(--ink-3,#667085);font-size:22px;
+.bottle-btn:focus-visible,.bottle-inline-btn:focus-visible{outline:2px solid var(--color-accent,#4f46e5);outline-offset:2px}
+.bottle-note{font-size:12px;color:var(--muted-label,#667085);line-height:1.5;margin-top:12px}
+.bottle-count{font-size:11px;color:var(--muted-label,#667085);text-align:right;margin-top:-6px}
+.bottle-close{float:right;border:0;background:none;color:var(--muted-label,#667085);font-size:22px;
   line-height:1;cursor:pointer;padding:0 4px}
-.bottle-inline-btn{border:0;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;
-  background:var(--accent,#4f46e5);color:#fff;white-space:nowrap}
-.bottle-inline-btn.secondary{background:var(--accent-soft,#eef2ff);color:var(--accent-ink,#3730a3)}
+.bottle-inline-btn{display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--color-accent,#4f46e5);border-radius:var(--radius-control,10px);
+  padding:9px 16px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;
+  background:var(--color-accent,#4f46e5);color:#fff;white-space:nowrap}
+.bottle-inline-btn.secondary{background:var(--color-surface,#fff);color:var(--color-label,#111827);
+  border-color:var(--field-border,#dfe3ee)}
 `;
 
 function injectStyle() {

@@ -46,12 +46,24 @@ export function injectStyles() {
 	style.id = 'nfc-styles';
 	style.textContent = `
 		.nfc-copy-btn {
-			background: var(--color-accent, #4f46e5); color: #fff; border: 0; border-radius: 999px;
-			padding: 9px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
-			font-family: inherit; transition: opacity .2s ease, background-color .2s ease;
+			display: inline-flex; align-items: center; justify-content: center;
+			background: var(--color-surface, #fff); color: var(--color-label, #111827);
+			border: 1px solid var(--field-border, #dfe3ee); border-radius: var(--radius-control, 11px);
+			padding: 9px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
+			font-family: inherit; transition: background-color .18s ease, border-color .18s ease;
 		}
-		.nfc-copy-btn:hover { opacity: .85; }
+		.nfc-copy-btn:hover { background: var(--color-fill, #f2f4f8); }
+		.nfc-copy-btn:focus-visible { outline: 2px solid var(--color-accent, #4f46e5); outline-offset: 2px; }
 		.nfc-copy-btn:disabled { opacity: .45; cursor: default; }
+		/* One filled primary per section, secondary as neutral outline,
+		   destructive actions distinct. Buttons align to a shared row. */
+		.ui-btn-primary {
+			background: var(--color-accent, #4f46e5) !important;
+			color: #fff !important; border-color: var(--color-accent, #4f46e5) !important;
+		}
+		.ui-btn-primary:hover { background: var(--color-accent-hover, #4338ca) !important; }
+		.ui-btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+		.ui-btn-row .nfc-copy-btn { flex: 0 0 auto; }
 		.nfc-preview {
 			margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-control, 11px);
 			background: var(--field-bg, #f7f8fc); color: var(--color-label, #111827);
@@ -80,20 +92,23 @@ export function injectStyles() {
 		.nfc-qr[hidden] { display: none; }
 		.nfc-qr canvas, .nfc-qr svg { max-width: 220px; height: auto; }
 		.nfc-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-		/* Long fingerprints and links must wrap on a narrow phone screen. */
+		/* Descriptions are sentences: wrap at word boundaries only. Breaking
+		   anywhere on a narrow column was stacking them into a vertical strip. */
 		.settings-item-desc, .settings-item-description {
-			overflow-wrap: anywhere; word-break: break-word;
-			font-size: 0.85rem; color: var(--color-label-secondary, #667085);
-			margin-top: 4px;
+			overflow-wrap: break-word; word-break: normal;
+			font-size: 12.5px; line-height: 1.55;
+			color: var(--muted-label, var(--color-label-secondary, #667085));
+			margin-top: 5px;
 		}
-		/* Admin forms: a two-column grid stops labels collapsing to one
-		   character per line when a 100%-width input is a flex sibling. */
+		/* Admin forms: label above, full-width control below. A single-column
+		   grid keeps inputs wide instead of squeezing them into a side column. */
 		.admin-form-row {
-			display: grid; grid-template-columns: minmax(96px, 128px) minmax(0, 1fr);
-			gap: 6px 12px; align-items: start; margin-bottom: 12px;
+			display: grid; grid-template-columns: minmax(0, 1fr);
+			gap: 6px; align-items: start; margin-bottom: 16px;
 		}
 		.admin-form-row > label, .admin-form-row > .admin-form-label {
-			word-break: keep-all; font-size: 0.9rem; padding-top: 8px;
+			font-size: 12.5px; font-weight: 600;
+			color: var(--color-label, #111827); padding-top: 0;
 		}
 		.admin-form-row input, .admin-form-row textarea, .admin-form-row select {
 			min-width: 0; width: 100%; box-sizing: border-box;

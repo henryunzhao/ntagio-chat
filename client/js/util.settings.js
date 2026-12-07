@@ -158,7 +158,7 @@ function setupSettingsPanel() {
 			</div>
 			<div class="display-name-editor">
 				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="e.g. Alex" autocomplete="off">
-				<button type="button" id="settings-display-name-save">${t('settings.display_name_save', 'Save')}</button>
+				<button type="button" id="settings-display-name-save" class="ui-btn-primary">${t('settings.display_name_save', 'Save')}</button>
 			</div>
 			<div class="settings-item avatar-self-item" style="margin-top:14px">
 				<span class="avatar avatar-self-preview" data-avatar-name="__self__" data-avatar-preview="self"></span>
@@ -257,12 +257,9 @@ function setupSettingsPanel() {
 			<div class="settings-item">
 				<div class="settings-item-label">
 					<div>${t('settings.room_lifetime', 'Room lifetime')}</div>
-					<div class="settings-item-desc">${t('settings.room_lifetime_desc', 'After everyone has left, the link stops working after this long. You can always get back in.')}</div>
+					<div class="settings-item-desc">${t('settings.room_lifetime_desc', 'After everyone has left, the link stops working after this long. You can always get back in.')} ${t('settings.hours', 'hours (0 = never)')}</div>
 				</div>
-				<div class="language-selector" style="display:flex;gap:8px;align-items:center">
-					<input type="number" id="settings-ttl" class="ui-field ui-field-sm" min="0" max="8760" step="1" value="${ttlHours}" style="width:90px">
-					<span class="settings-item-desc">${t('settings.hours', 'hours (0 = never)')}</span>
-				</div>
+				<input type="number" id="settings-ttl" class="ui-field" min="0" max="8760" step="1" value="${ttlHours}" placeholder="24">
 			</div>
 			<div class="settings-item">
 				<div class="settings-item-label">

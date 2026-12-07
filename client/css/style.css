@@ -94,7 +94,7 @@
 /* ---------------- Settings sidebar ---------------- */
 
 .settings-sidebar {
-	width: 260px;
+	width: 380px;
 	background: rgba(255, 255, 255, 0.9);
 	-webkit-backdrop-filter: saturate(180%) blur(24px);
 	backdrop-filter: saturate(180%) blur(24px);
