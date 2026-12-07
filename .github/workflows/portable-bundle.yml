@@ -33,14 +33,14 @@ concurrency:
 
 env:
   # Only this repository owns the permanent CI base asset.
-  UPSTREAM: henryunzhao/ntagio-chat
+  UPSTREAM: henryunzhao/one-tap-chat-kit
   # PERMANENT CI INPUT. Keep this exact tag + filename on the release forever.
   # The filename keeps its original name: the asset really exists under it, and
   # renaming a permanent input would break every future run.
   BASE_TAG: v1.0
-  BASE_ASSET: ntagio-portable-v1.0.zip
+  BASE_ASSET: portable-base-v1.0.zip
   # Product asset: neutral name, no vendor prefix.
-  RELEASE_TAG: v4.3.0
+  RELEASE_TAG: v4.3.1
   ASSET: portable-win.zip
   # Source kit for this release, uploaded next to the product asset.
   SOURCE_ASSET: portable-source.zip
@@ -50,7 +50,7 @@ jobs:
     # Only the upstream repo owns the permanent base asset. The fork check is
     # redundant today but kept as a second gate if the repo is ever renamed or
     # transferred, so a buyer fork can never run (and fail) this workflow.
-    if: github.repository == 'henryunzhao/ntagio-chat' && !github.event.repository.fork
+    if: github.repository == 'henryunzhao/one-tap-chat-kit' && !github.event.repository.fork
     runs-on: ubuntu-latest
 
     steps:
@@ -85,8 +85,8 @@ jobs:
           mkdir -p base
           gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
           unzip -q "base/$BASE_ASSET" -d base/unpacked
-          # The base zip still carries the legacy top directory name. Rename it
-          # here so the shipped product never shows a vendor folder name.
+          # Legacy bases carried an old top-level folder name. Normalize it
+          # here so the shipped product always uses the neutral "portable" name.
           if [ -d base/unpacked/ntagio-portable ] && [ ! -d base/unpacked/portable ]; then
             mv base/unpacked/ntagio-portable base/unpacked/portable
           fi

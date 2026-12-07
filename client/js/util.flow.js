@@ -23,8 +23,8 @@ import {
 } from './util.tags.js';
 import { getMasterSeed } from './util.seed.js';
 
-const DEVICE_KEY = 'ntagio.flow.device.v1';
-const SEEN_KEY = 'ntagio.flow.seen.v1';
+const DEVICE_KEY = 'chat.flow.device.v1';
+const SEEN_KEY = 'chat.flow.seen.v1';
 const POLL_MS = 30000;
 const MAX_ROUND = 3;
 

@@ -63,8 +63,8 @@ export const ROTATION_MODES = ['fixed', 'daily', 'weekly'];
 // The key travels inside the link fragment (never sent to the server) and is
 // shared by every tag the same owner creates, so a bottle thrown at one table
 // can be opened at another.
-export const FLOW_GROUP_LS = 'ntagio.flow.group.v1';
-export const FLOW_TAG_LS = 'ntagio.flow.tag.v1';
+export const FLOW_GROUP_LS = 'chat.flow.group.v1';
+export const FLOW_TAG_LS = 'chat.flow.tag.v1';
 
 export function currentFlowGroup() {
 	try {

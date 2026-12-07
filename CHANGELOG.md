@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.3.1 (vendor-neutral delivery)
+
+- **No vendor brand in the shipped app.** Flow/Tag localStorage keys moved
+  from `ntagio.flow.*` to `chat.flow.*`; no vendor string remains in `dist/`.
+- **Neutral CI base asset.** The permanent runtime base is now
+  `portable-base-v1.0.zip`, and the upstream/fork gates point at the neutral
+  public repository `henryunzhao/one-tap-chat-kit`.
+- Buyers deploy their own node from the neutral setup page; the operator name,
+  legal terms and contact details are supplied by the buyer, not the software
+  author. No functional change to rooms, encryption or UI.
+
 ## 4.3.0 (owner settings UI/UX redesign)
 
 - **Wider, calmer settings drawer.** The settings panel is now 380px wide
