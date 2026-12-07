@@ -1,0 +1,118 @@
+/* ============================================================
+   Bottles that travel between tables.
+   Visual language follows the modern design layer: every surface
+   uses the shared design tokens, so the flow cards, composer and
+   buttons read as part of the same interface instead of white holes.
+   ============================================================ */
+
+.chat-bottle-btn {
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	margin-right: 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	background: var(--color-surface);
+	color: var(--color-label-secondary);
+	cursor: pointer;
+	transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+.chat-bottle-btn:hover { background: var(--color-fill); color: var(--color-accent); }
+.chat-bottle-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.flow-composer {
+	padding: 10px 14px;
+	border-top: 1px solid var(--color-separator);
+	background: var(--color-surface);
+}
+.flow-composer[hidden] { display: none; }
+
+.flow-input {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 8px 10px;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	background: var(--field-bg);
+	color: var(--color-label);
+	font: inherit;
+	font-size: 14px;
+	line-height: 1.5;
+	resize: vertical;
+}
+.flow-input::placeholder { color: var(--muted-label); }
+.flow-input:focus {
+	outline: none;
+	border-color: var(--color-accent);
+	background: var(--field-focus);
+	box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.flow-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+/* The generic .nfc-copy-btn is a filled pill injected by util.nfc.js.
+   These scoped rules give the chat-shell actions the same neutral card
+   treatment as the rest of the interface. */
+.flow-actions .nfc-copy-btn,
+.flow-card .flow-reply-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 32px;
+	padding: 0 14px;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	background: var(--color-surface);
+	color: var(--color-label);
+	font: inherit;
+	font-size: 13.5px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.flow-actions .nfc-copy-btn:hover,
+.flow-card .flow-reply-btn:hover { background: var(--color-fill); opacity: 1; }
+.flow-actions .nfc-copy-btn:focus-visible,
+.flow-card .flow-reply-btn:focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 2px;
+}
+.flow-actions .flow-send {
+	background: var(--color-accent);
+	border-color: var(--color-accent);
+	color: #ffffff;
+}
+.flow-actions .flow-send:hover {
+	background: var(--color-accent-hover);
+	border-color: var(--color-accent-hover);
+	opacity: 1;
+}
+.flow-actions .nfc-copy-btn:disabled { opacity: .45; cursor: default; }
+
+.flow-card { width: min(92%, 620px); max-width: none; }
+
+.flow-card .flow-text {
+	max-width: none;
+	margin-top: 8px;
+	padding: 10px 12px;
+	border-left: 2px solid var(--color-accent);
+	border-radius: 0 var(--radius-control) var(--radius-control) 0;
+	background: var(--field-bg);
+	color: var(--color-label);
+	font-size: 14px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.flow-card .flow-reply-btn {
+	height: 30px;
+	line-height: 28px;
+	margin-top: 8px;
+}

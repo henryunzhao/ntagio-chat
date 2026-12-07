@@ -8,7 +8,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "build:docker": "vite build",
-    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs"
+    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs && node test/flow.test.mjs && node test/flow-worker.test.mjs"
   },
   "cloudflare": {
     "label": "NFC One-Tap Encrypted Chat (white-label)",

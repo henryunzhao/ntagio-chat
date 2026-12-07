@@ -59,13 +59,51 @@ export function isValidTagKey(v) {
 //   weekly : new room every 7 days
 export const ROTATION_MODES = ['fixed', 'daily', 'weekly'];
 
+// A bottle is sealed with the store group key before it leaves the browser.
+// The key travels inside the link fragment (never sent to the server) and is
+// shared by every tag the same owner creates, so a bottle thrown at one table
+// can be opened at another.
+export const FLOW_GROUP_LS = 'ntagio.flow.group.v1';
+export const FLOW_TAG_LS = 'ntagio.flow.tag.v1';
+
+export function currentFlowGroup() {
+	try {
+		const m = /[#&]g=([A-Za-z0-9_-]{8,64})/.exec(window.location.hash || '');
+		if (m) return m[1];
+	} catch (e) {}
+	try { return localStorage.getItem(FLOW_GROUP_LS) || ''; } catch (e) { return ''; }
+}
+
+// applyNfcHash() strips the fragment as soon as it has been read, so the flow
+// context must be cached BEFORE that happens. Without this, every later poll
+// sees an empty hash and bottles silently never appear.
+export function cacheFlowContext(data) {
+	if (!data) return;
+	try {
+		if (data.tagId) localStorage.setItem(FLOW_TAG_LS, data.tagId);
+		if (data.flowGroup) localStorage.setItem(FLOW_GROUP_LS, data.flowGroup);
+	} catch (e) {}
+}
+
+// The flow table is the tag the visitor entered through. The fragment wins
+// while it is present; the cached value survives applyNfcHash()'s stripHash().
+export function currentFlowTag() {
+	try {
+		const m = /[#&]t=([A-Za-z0-9_-]{4,24})/.exec(window.location.hash || '');
+		if (m) return m[1];
+	} catch (e) {}
+	try { return localStorage.getItem(FLOW_TAG_LS) || ''; } catch (e) { return ''; }
+}
+
 // Build the link that gets written to the tag. The version is part of the
 // link so that "Reset link" can really invalidate a printed sticker: the
 // server compares it with the tag's current version at join time.
 export function buildTagLink(tagId, tagKey, base, version = 1) {
 	const origin = (base || window.location.origin).replace(/\/+$/, '');
 	const v = Math.max(1, Math.min(9999, Number(version) || 1));
-	return `${origin}/#t=${encodeURIComponent(tagId)}&k=${encodeURIComponent(tagKey)}&v=${v}`;
+	const g = currentFlowGroup();
+	const tail = g ? `&g=${encodeURIComponent(g)}` : '';
+	return `${origin}/#t=${encodeURIComponent(tagId)}&k=${encodeURIComponent(tagKey)}&v=${v}${tail}`;
 }
 
 // The room name shown to people. It is derived, so it is not secret, but it is
@@ -145,12 +183,16 @@ export function parseTagHash(rawHash) {
 
 	// An owner link carries the owner secret so a second device can administer.
 	const ownerRaw = (params.get('owner') || '').trim();
+	// The group key rides in the same fragment. Visitors have no master seed,
+	// so this is the only way they can open bottles at this venue.
+	const groupRaw = (params.get('g') || '').trim();
 	return {
 		tagId,
 		tagKey,
 		version,
 		name: name.slice(0, 15),
-		ownerSecret: /^[A-Za-z0-9_-]{16,64}$/.test(ownerRaw) ? ownerRaw : null
+		ownerSecret: /^[A-Za-z0-9_-]{16,64}$/.test(ownerRaw) ? ownerRaw : null,
+		flowGroup: /^[A-Za-z0-9_-]{8,64}$/.test(groupRaw) ? groupRaw : ''
 	};
 }
 

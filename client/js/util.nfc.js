@@ -18,7 +18,8 @@ import { isValidOwnerSecret, saveOwnerSecret } from './util.roomkeys.js';
 import { getMasterSeed } from './util.seed.js';
 import {
 	parseTagHash, buildTagLink, fetchTagInfo, localDayIndex,
-	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom, deriveTagKey
+	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom, deriveTagKey,
+	cacheFlowContext
 } from './util.tags.js';
 
 const MAX_FIELD = 15;        // must match the login form maxlength
@@ -269,6 +270,9 @@ export async function applyNfcHash() {
 	// Stable tag link: the preferred shape.
 	const tagData = parseTagHash();
 	if (tagData) {
+		// Bottles poll seconds later, long after the fragment is gone. Cache
+		// the tag id and the in-fragment group key now, before stripHash().
+		cacheFlowContext(tagData);
 		stripHash();
 		return joinFromTag(tagData);
 	}

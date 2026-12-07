@@ -36,6 +36,7 @@ import { startIdleWatch, markActivity, consumeIdleNotice } from './util.idle.js'
 // NFC tap-link support
 // NFC 碰一碰链接支持
 import { applyNfcHash, showBanner, bindDeniedBanner, maybePromptClaim } from './util.nfc.js';
+import { mountFlow, ensureFlowGroup } from './util.flow.js';
 
 // Message in a bottle: a whole conversation packed into the URL fragment.
 // Checked before the room/tag/claim flow so a bottle link is never consumed
@@ -426,6 +427,11 @@ window.addEventListener('DOMContentLoaded', () => {
 	// A bottle link is self-contained: show it and leave the fragment alone so
 	// the visitor can copy the exact link. Otherwise use the normal room flow.
 	if (!initBottle()) applyNfcHash().catch(() => {});
+	// Make sure the owner's first tag link already carries a group key. A
+	// visitor arriving through a link has its key in the fragment, which
+	// currentFlowGroup() prefers over anything derived locally.
+	ensureFlowGroup().catch(() => {});
+	mountFlow();
 	maybePromptClaim().catch(() => {});
 });
 

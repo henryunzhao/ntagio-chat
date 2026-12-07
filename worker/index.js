@@ -54,6 +54,15 @@ const BOTTLE_RL_MS = 30 * 1000;
 const BAN_TTL_MS = 7 * 24 * 3600 * 1000;
 const ALARM_INTERVAL_MS = 6 * 3600 * 1000;
 
+// Bottles that travel between tables. The Worker only ever sees ciphertext;
+// the group key stays inside the URL fragment and never reaches the server.
+const FLOW_TTL_MS = 24 * 3600 * 1000;
+const FLOW_DAY_MS = 24 * 3600 * 1000;
+const FLOW_MAX_PER_TAG = 30;
+const FLOW_PER_DEVICE_DAY = 3;
+const FLOW_PER_IP_DAY = 6;
+const FLOW_MAX_ROUND = 3;
+
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
 
 function json(body, status) {
@@ -86,6 +95,13 @@ export default {
 		}
 
 		if (url.pathname.startsWith('/api/')) {
+			// For flow posts, overwrite any client-supplied IP header so the
+			// per-node daily ceiling cannot be bypassed by spoofing it.
+			if (url.pathname === '/api/flow' && request.method === 'POST') {
+				const headers = new Headers(request.headers);
+				headers.set('x-node-ip', request.headers.get('CF-Connecting-IP') || 'unknown');
+				return stub.fetch(new Request(request, { headers }));
+			}
 			return stub.fetch(request);
 		}
 
@@ -136,7 +152,7 @@ export class ChatRoom {
 	async alarm() {
 		const now = Date.now();
 		const stale = [];
-		const prefixes = ['bottle:', 'ban:', 'pause:', 'reportrl:', 'bottlerl:', 'report:'];
+		const prefixes = ['bottle:', 'ban:', 'pause:', 'reportrl:', 'bottlerl:', 'report:', 'flow:', 'flowrl:', 'flowipl:', 'flowthread:'];
 		for (const prefix of prefixes) {
 			const list = await this.state.storage.list({ prefix });
 			for (const [key, v] of list) {
@@ -146,6 +162,10 @@ export class ChatRoom {
 					if (v && v.until !== 0 && Number(v.until) < now) stale.push(key);
 				} else if (prefix === 'ban:') {
 					if (!v || Number(v.until || v.ts || 0) < now) stale.push(key);
+				} else if (prefix === 'flow:') {
+					if (!v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS) stale.push(key);
+				} else if (prefix === 'flowrl:' || prefix === 'flowipl:' || prefix === 'flowthread:') {
+					if (!v || now - (v.ts || 0) > FLOW_DAY_MS) stale.push(key);
 				} else if (!v || now - (v.ts || Number(v)) > (prefix === 'bottle:' ? BOTTLE_TTL_MS : 60 * 1000)) {
 					stale.push(key);
 				}
@@ -303,6 +323,15 @@ export class ChatRoom {
 			}
 			if (path === '/api/bottle' && method === 'POST') {
 				return this.handleBottlePost(request);
+			}
+
+			// Public: bottles that travel between tables. Same ciphertext-only
+			// model as /api/bottle — the Worker never sees the group key.
+			if (path === '/api/flow' && method === 'GET') {
+				return this.handleFlowGet(url);
+			}
+			if (path === '/api/flow' && method === 'POST') {
+				return this.handleFlowPost(request);
 			}
 
 			// Public: report a room. Metadata only — never message content.
@@ -1084,6 +1113,109 @@ export class ChatRoom {
 		const id = String(now).padStart(14, '0') + '-' + (randomId(4) || 'x');
 		await this.state.storage.put('bottle:' + tagId + ':' + id, { id, c: cipher, ts: now, dh });
 		return json({ ok: true, id });
+	}
+
+	// ---- Bottles that travel between tables --------------------------------
+
+	async pickFlowTarget(fromTagId) {
+		const list = await this.state.storage.list({ prefix: 'tag:' });
+		const pool = [];
+		for (const [key, tag] of list) {
+			const id = key.slice(4);
+			if (!tag || tag.enabled === false || id === fromTagId) continue;
+			if (!LIMITS.tagIdPattern.test(id)) continue;
+			pool.push(id);
+		}
+		if (!pool.length) return null;
+		return pool[Math.floor(Math.random() * pool.length)];
+	}
+
+	async handleFlowGet(url) {
+		const tagId = String(url.searchParams.get('tag') || '').slice(0, 24);
+		const dh = String(url.searchParams.get('dh') || '').slice(0, 64);
+		if (!LIMITS.tagIdPattern.test(tagId)) return json({ ok: false, error: 'bad_tag' }, 400);
+		if (!/^[A-Za-z0-9_-]{8,64}$/.test(dh)) return json({ ok: false, error: 'bad_device' }, 400);
+		if (!await this.loadBottleTag(tagId)) return json({ ok: false, error: 'not_found' }, 404);
+		const now = Date.now();
+		const list = await this.state.storage.list({ prefix: 'flow:' + tagId + ':' });
+		const items = [];
+		const stale = [];
+		for (const [key, v] of list) {
+			if (!v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS) { stale.push(key); continue; }
+			if (v.dh === dh) continue; // a table never sees its own bottle come back
+			// `from` only tells a reply where to land; the client never renders it.
+			items.push({ id: v.id, c: v.c, r: Number(v.r) || 1, from: v.from || '' });
+		}
+		if (stale.length) await this.state.storage.delete(stale);
+		items.sort((a, b) => String(b.id).localeCompare(String(a.id)));
+		return json({ ok: true, bottles: items.slice(0, FLOW_MAX_PER_TAG) });
+	}
+
+	async handleFlowPost(request) {
+		const body = await readJson(request);
+		const from = String((body && body.from) || '').slice(0, 24);
+		const to = String((body && body.to) || '').slice(0, 24);
+		const cipher = String((body && body.c) || '');
+		const dh = String((body && body.dh) || '').slice(0, 64);
+		const round = Math.max(1, Math.min(FLOW_MAX_ROUND, Number((body && body.r) || 1)));
+		if (!LIMITS.tagIdPattern.test(from)) return json({ ok: false, error: 'bad_tag' }, 400);
+		if (!cipher || cipher.length > BOTTLE_MAX_CIPHER_CHARS) return json({ ok: false, error: 'too_long' }, 400);
+		if (!/^[A-Za-z0-9_-]{8,64}$/.test(dh)) return json({ ok: false, error: 'bad_device' }, 400);
+		if (!await this.loadBottleTag(from)) return json({ ok: false, error: 'not_found' }, 404);
+		if (round > 1 && (!to || !LIMITS.tagIdPattern.test(to))) {
+			return json({ ok: false, error: 'no_target' }, 400);
+		}
+
+		const now = Date.now();
+		const rlKey = 'flowrl:' + dh;
+		const rl = (await this.state.storage.get(rlKey)) || { n: 0, ts: now };
+		if (now - (rl.ts || 0) > FLOW_DAY_MS) { rl.n = 0; rl.ts = now; }
+		if (rl.n >= FLOW_PER_DEVICE_DAY) return json({ ok: false, error: 'rate_limited' }, 429);
+
+		// Cloudflare sets this header on the incoming request, so a visitor
+		// cannot rotate `dh` to get an unlimited number of throws per day.
+		const ip = String(request.headers.get('x-node-ip') || '').slice(0, 64);
+		let ipRl = null;
+		let ipKey = '';
+		if (ip && ip !== 'unknown') {
+			ipKey = 'flowipl:' + ip;
+			ipRl = (await this.state.storage.get(ipKey)) || { n: 0, ts: now };
+			if (now - (ipRl.ts || 0) > FLOW_DAY_MS) { ipRl.n = 0; ipRl.ts = now; }
+			if (ipRl.n >= FLOW_PER_IP_DAY) return json({ ok: false, error: 'rate_limited' }, 429);
+		}
+
+		let target = to;
+		if (!target) target = await this.pickFlowTarget(from);
+		if (!target || !LIMITS.tagIdPattern.test(target) || target === from) {
+			return json({ ok: false, error: 'no_target' }, 404);
+		}
+		if (!await this.loadBottleTag(target)) return json({ ok: false, error: 'no_target' }, 404);
+
+		// One canonical thread per unordered tag pair. Three messages total —
+		// throw, reply, reply-back — enforced here rather than only in the UI,
+		// so a hand-crafted client cannot keep a thread alive indefinitely.
+		const pair = [from, target].sort();
+		const threadKey = 'flowthread:' + pair[0] + ':' + pair[1];
+		const thread = (await this.state.storage.get(threadKey)) || { n: 0, ts: now };
+		if (now - (thread.ts || 0) > FLOW_DAY_MS) { thread.n = 0; thread.ts = now; }
+		if (round > 1 && thread.n < 1) return json({ ok: false, error: 'no_thread' }, 400);
+		if (thread.n >= FLOW_MAX_ROUND) return json({ ok: false, error: 'round_full' }, 403);
+
+		const list = await this.state.storage.list({ prefix: 'flow:' + target + ':' });
+		const stale = [];
+		let count = 0;
+		for (const [key, v] of list) {
+			if (!v || now - (v.ts || 0) > FLOW_TTL_MS) stale.push(key); else count++;
+		}
+		if (stale.length) await this.state.storage.delete(stale);
+		if (count >= FLOW_MAX_PER_TAG) return json({ ok: false, error: 'full' }, 403);
+
+		await this.state.storage.put(rlKey, { n: rl.n + 1, ts: rl.ts || now });
+		if (ipKey && ipRl) await this.state.storage.put(ipKey, { n: ipRl.n + 1, ts: ipRl.ts || now });
+		await this.state.storage.put(threadKey, { n: thread.n + 1, ts: thread.ts || now });
+		const id = String(now).padStart(14, '0') + '-' + (randomId(4) || 'x');
+		await this.state.storage.put('flow:' + target + ':' + id, { id, c: cipher, from, dh, ts: now, r: round });
+		return json({ ok: true, id, to: target });
 	}
 
 	// ---- Room settings -------------------------------------------------------

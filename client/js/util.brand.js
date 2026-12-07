@@ -136,7 +136,11 @@ export function applyBrandToDocument() {
 	// Accent colour, if the owner chose one.
 	const accent = brandValue('accentColor', '');
 	if (accent && /^#[0-9a-fA-F]{3,8}$/.test(accent)) {
+		// --brand-accent was written but never consumed anywhere, so the
+		// colour picker did nothing. --color-accent is the token the actual
+		// interface reads (focus rings, links, active states, flow buttons).
 		document.documentElement.style.setProperty('--brand-accent', accent);
+		document.documentElement.style.setProperty('--color-accent', accent);
 	}
 
 	// Login heading.
