@@ -8,14 +8,15 @@ window.SITE_CONFIG = {
   // The name shown in the header, the page title and the footer.
   productName: 'Your Chat',
 
-  // Your own GitHub fork, as "user/repo". The Deploy button is disabled until
-  // this is set, because deploying somebody else's repository would give you a
-  // node you do not control.
-  deployRepo: '',
+  // The public repository that holds this kit, as "user/repo". Cloudflare
+  // copies it into each buyer's own GitHub account when they press Deploy.
+  // The button stays disabled until this is set.
+  deployRepo: 'henryunzhao/one-tap-chat-kit',
 
   // Where you host your copy of the Windows portable deployer. Leave empty to
-  // hide the button.
-  portableUrl: '',
+  // hide the button. The asset name carries the version, so this points at one
+  // exact release asset (a versioned name cannot use /latest/download/).
+  portableUrl: 'https://github.com/henryunzhao/one-tap-chat-kit/releases/download/v4.3.8/nfc-tap-chat-v4.3.8.zip',
 
   // An address people can use to reach you about this node. Leave empty to
   // hide it.

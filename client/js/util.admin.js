@@ -15,6 +15,7 @@ import {
 	newTagId, buildTagLink, isValidTagId, isValidTagKey, deriveTagKey
 } from './util.tags.js';
 import { getMasterSeed, hasMasterSeed, setMasterSeed, isValidMasterSeed } from './util.seed.js';
+import { ensureOwnerFlowGroup } from './util.flow.js';
 import { getOwnerSecret, saveOwnerSecret, isValidOwnerSecret } from './util.roomkeys.js';
 import { createOwnerBackup, readOwnerBackup } from './util.backup.js';
 import { brand, applyBrandToDocument, onBrandChange } from './util.brand.js';
@@ -47,10 +48,9 @@ async function api(path, method, body) {
 
 export function adminSectionHtml() {
 	return `
-		<div class="settings-section" id="admin-panel">
-			<div class="settings-section-title">${t('admin.title', 'Node administration')}</div>
+		<div id="admin-panel">
 			<div id="admin-body">
-				<div class="settings-item-desc">${t('admin.loading', 'Loading…')}</div>
+				<div class="settings-section"><div class="settings-item-desc">${t('admin.loading', 'Loading…')}</div></div>
 			</div>
 		</div>
 	`;
@@ -184,11 +184,22 @@ function tagsBlock(tags) {
 
 	const create = button(t('admin.tag_create', 'Create a tag'), 'ui-btn-primary');
 	create.onclick = async () => {
+		let backupDone = false;
+		try { backupDone = localStorage.getItem('nfc_backup_done') === '1'; } catch (e) {}
+		if (!tags.length && !backupDone) {
+			const proceed = await showConfirm(
+				t('admin.backup_before_tag', 'You have not downloaded your Owner Backup yet. If you lose this browser, you cannot recover or manage these NFC tags. Create a tag anyway?'),
+				{ danger: true }
+			);
+			if (!proceed) return;
+		}
 		create.disabled = true;
 		try {
 			const tagId = newTagId();
 			const version = 1;
-			const tagKey = await deriveTagKey(getMasterSeed(), tagId, version);
+			const seed = getMasterSeed();
+			await ensureOwnerFlowGroup(seed);
+			const tagKey = await deriveTagKey(seed, tagId, version);
 			const res = await api('/api/admin/tag', 'POST', {
 				id: tagId,
 				label: t('admin.default_label', 'My tag'),
@@ -241,14 +252,24 @@ function tagRow(tag, url, isNew) {
 	link.textContent = url || t('admin.link_rebuilding', 'Rebuilding link…');
 	row.appendChild(link);
 	if (!url) {
-		deriveTagKey(getMasterSeed(), tag.id, tag.version || 1)
+		ensureOwnerFlowGroup(getMasterSeed()).then(() => deriveTagKey(getMasterSeed(), tag.id, tag.version || 1))
 			.then(key => { link.textContent = buildTagLink(tag.id, key, undefined, tag.version || 1); })
 			.catch(() => { link.textContent = t('admin.link_failed', 'Import your owner backup to rebuild this link.'); });
 	}
 
-	const controls = el('div', 'nfc-row');
+	const fieldsGrid = el('div', 'admin-tag-fields');
+	const addField = (labelText, inputEl, fullWidth) => {
+		const box = el('div', 'admin-tag-field' + (fullWidth ? ' admin-tag-field-full' : ''));
+		const lab = document.createElement('label');
+		lab.textContent = labelText;
+		if (inputEl.id) lab.htmlFor = inputEl.id;
+		box.appendChild(lab);
+		box.appendChild(inputEl);
+		fieldsGrid.appendChild(box);
+	};
 
 	const modeSelect = document.createElement('select');
+	modeSelect.id = 'tag-mode-' + tag.id;
 	modeSelect.className = 'language-select';
 	for (const [value, label] of [
 		['daily', t('admin.mode_daily', 'New room every day')],
@@ -261,30 +282,36 @@ function tagRow(tag, url, isNew) {
 		if (tag.mode === value) opt.selected = true;
 		modeSelect.appendChild(opt);
 	}
-	controls.appendChild(modeSelect);
+	addField(t('admin.tag_mode_label', 'Room rotation'), modeSelect, true);
 
 	const daysInput = document.createElement('input');
+	daysInput.id = 'tag-days-' + tag.id;
 	daysInput.type = 'number';
 	daysInput.min = '0';
 	daysInput.max = '3650';
 	daysInput.value = String(tag.validDays === undefined ? 1 : tag.validDays);
 	daysInput.title = t('admin.valid_days', 'How many days a room stays open (0 = forever)');
 	daysInput.className = 'ui-field ui-field-sm';
-	daysInput.style.width = '90px';
-	controls.appendChild(daysInput);
+	addField(t('admin.tag_days_label', 'Valid days (0 = forever)'), daysInput, true);
 
 	const fromInput = document.createElement('input');
+	fromInput.id = 'tag-from-' + tag.id;
 	fromInput.type = 'time';
 	fromInput.value = minutesToTime(tag.openFrom);
 	fromInput.title = t('admin.hours_from', 'Opening time (blank = always open)');
 	fromInput.className = 'ui-field ui-field-sm';
-	controls.appendChild(fromInput);
+	addField(t('admin.tag_open_from_label', 'Open from (blank = 24/7)'), fromInput, false);
+
 	const toInput = document.createElement('input');
+	toInput.id = 'tag-to-' + tag.id;
 	toInput.type = 'time';
 	toInput.value = minutesToTime(tag.openTo);
 	toInput.title = t('admin.hours_to', 'Closing time (blank = always open)');
 	toInput.className = 'ui-field ui-field-sm';
-	controls.appendChild(toInput);
+	addField(t('admin.tag_open_to_label', 'Open until (blank = 24/7)'), toInput, false);
+
+	row.appendChild(fieldsGrid);
+	const controls = el('div', 'nfc-row');
 
 	const save = button(t('admin.save', 'Save'), 'ui-btn-primary');
 	save.onclick = async () => {
@@ -336,6 +363,7 @@ function tagRow(tag, url, isNew) {
 		try {
 			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id) + '/reset', 'POST', {});
 			tag.version = res.tag.version;
+			await ensureOwnerFlowGroup(getMasterSeed());
 			link.textContent = buildTagLink(tag.id, await deriveTagKey(getMasterSeed(), tag.id, tag.version), undefined, tag.version);
 			await showAlert(t('admin.tag_reset_done', 'Link reset. Rewrite this sticker before using it again.'));
 		} catch (e) {
@@ -418,7 +446,9 @@ function backupBlock() {
 			a.href = URL.createObjectURL(blob);
 			a.download = 'owner-backup.json';
 			a.click();
-			URL.revokeObjectURL(a.href);
+			const href = a.href;
+			setTimeout(() => { try { URL.revokeObjectURL(href); } catch (e) {} }, 10000);
+			try { localStorage.setItem('nfc_backup_done', '1'); } catch (e) {}
 			await showAlert(t('admin.backup_saved', 'Backup downloaded. Store it away from this device.'));
 		} catch (e) {
 			await showAlert(t('admin.backup_failed', 'Could not create the backup. Use at least 8 characters.'));
@@ -438,8 +468,10 @@ function backupBlock() {
 		try {
 			const payload = await readOwnerBackup(await chosen.text(), pass.value);
 			if (!isValidMasterSeed(payload.masterSeed)) throw new Error('bad_seed');
+			if (!isValidOwnerSecret(payload.ownerSecret)) throw new Error('bad_owner');
 			if (!setMasterSeed(payload.masterSeed)) throw new Error('save_failed');
-			if (isValidOwnerSecret(payload.ownerSecret)) saveOwnerSecret(payload.ownerSecret);
+			saveOwnerSecret(payload.ownerSecret);
+			try { localStorage.setItem('nfc_backup_done', '1'); } catch (e) {}
 			await showAlert(t('admin.backup_restored', 'Backup restored. Reloading the panel.'));
 			window.location.reload();
 		} catch (e) {
@@ -497,6 +529,40 @@ function securityBlock(state) {
 		}
 	};
 	wrap.appendChild(retrust);
+
+	const plainRow = el('div', 'settings-item');
+	const plainLabel = el('div', 'settings-item-label');
+	const plainTitle = el('div', '');
+	plainTitle.textContent = t('admin.plain_reports', 'Let reporters attach the exact text');
+	plainLabel.appendChild(plainTitle);
+	const plainDesc = el('div', 'settings-item-desc');
+	plainDesc.textContent = t('admin.plain_reports_desc', 'Off by default. When on, a visitor may choose to send up to 500 characters of the offending message; it is stored unencrypted on your node until you clear reports.');
+	plainLabel.appendChild(plainDesc);
+	plainRow.appendChild(plainLabel);
+	const plainSwitch = document.createElement('label');
+	plainSwitch.className = 'switch';
+	const plainBox = document.createElement('input');
+	plainBox.type = 'checkbox';
+	plainBox.checked = !!state.node.allowPlainReports;
+	const plainSlider = document.createElement('span');
+	plainSlider.className = 'slider';
+	plainSwitch.appendChild(plainBox);
+	plainSwitch.appendChild(plainSlider);
+	plainBox.onchange = async () => {
+		plainBox.disabled = true;
+		try {
+			const res = await api('/api/admin/reports/plain', 'POST', { allow: plainBox.checked });
+			state.node.allowPlainReports = !!res.allowPlainReports;
+			plainBox.checked = state.node.allowPlainReports;
+		} catch (e) {
+			plainBox.checked = !plainBox.checked;
+			await showAlert(t('admin.save_failed', 'Could not save. Try again.'));
+		} finally {
+			plainBox.disabled = false;
+		}
+	};
+	plainRow.appendChild(plainSwitch);
+	wrap.appendChild(plainRow);
 
 	const kill = el('div', 'settings-item');
 	const killLabel = el('div', 'settings-item-label');

@@ -27,7 +27,7 @@ const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 
 // Abuse limits. A node is single-tenant and small, so these are generous for
 // real use but stop a stranger from burning the free Cloudflare quota.
-const MAX_CONN_PER_IP = 20;
+const MAX_CONN_PER_IP = 60;
 const MAX_CONN_TOTAL = 300;
 const MAX_CHANNELS = 100;
 
@@ -54,13 +54,37 @@ const BOTTLE_RL_MS = 30 * 1000;
 const BAN_TTL_MS = 7 * 24 * 3600 * 1000;
 const ALARM_INTERVAL_MS = 6 * 3600 * 1000;
 
+// Per-IP guard for bottle writes.
+const BOTTLE_IP_RL_MS = 10 * 1000;
+const BOTTLE_IP_MAX_PER_TAG = 5;
+
+// Read-path guards. Pollers run every 30s, so a generous per-minute ceiling
+// stops a stranger hammering the DO without touching legitimate visitors.
+const GET_RL_WINDOW_MS = 60 * 1000;
+const GET_RL_MAX = 30;
+
+// Claim-token guessing guard: failed attempts per address and for the node.
+const CLAIM_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const CLAIM_FAIL_MAX_PER_IP = 6;
+const CLAIM_FAIL_MAX_TOTAL = 40;
+
+function isStrongClaimToken(token) {
+	const v = String(token || '');
+	if (!/^[A-Za-z0-9_-]{20,64}$/.test(v)) return false;
+	const counts = {};
+	for (const ch of v) counts[ch] = (counts[ch] || 0) + 1;
+	const distinct = Object.keys(counts).length;
+	const top = Math.max.apply(null, Object.values(counts));
+	return distinct >= 10 && top / v.length <= 0.35;
+}
+
 // Bottles that travel between tables. The Worker only ever sees ciphertext;
 // the group key stays inside the URL fragment and never reaches the server.
 const FLOW_TTL_MS = 24 * 3600 * 1000;
 const FLOW_DAY_MS = 24 * 3600 * 1000;
 const FLOW_MAX_PER_TAG = 30;
 const FLOW_PER_DEVICE_DAY = 3;
-const FLOW_PER_IP_DAY = 6;
+const FLOW_PER_IP_DAY = 24;
 const FLOW_MAX_ROUND = 3;
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -69,18 +93,41 @@ function json(body, status) {
 	return new Response(JSON.stringify(body), { status: status || 200, headers: JSON_HEADERS });
 }
 
-async function readJson(request) {
+const MAX_JSON_BYTES = 64 * 1024;
+const utf8 = new TextEncoder();
+
+async function readJson(request, maxBytes = MAX_JSON_BYTES) {
 	try {
+		const cl = Number(request.headers.get('content-length') || 0);
+		if (cl && cl > maxBytes) return null;
 		const text = await request.text();
 		if (!text) return null;
+		// Count bytes, not UTF-16 code units. A 32 KB body of CJK text is ~96 KB
+		// on the wire; measuring .length let such bodies through the gate.
+		if (utf8.encode(text).length > maxBytes) return null;
 		return JSON.parse(text);
 	} catch (e) {
 		return null;
 	}
 }
 
+// Headers a <meta> CSP cannot carry (frame-ancestors is ignored there).
+function withSecurityHeaders(response) {
+	if (!response || response.status === 101 || response.webSocket) return response;
+	const headers = new Headers(response.headers);
+	headers.set('X-Content-Type-Options', 'nosniff');
+	headers.set('X-Frame-Options', 'DENY');
+	headers.set('Referrer-Policy', 'no-referrer');
+	if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
 	async fetch(request, env, ctx) {
+		return withSecurityHeaders(await this.route(request, env, ctx));
+	},
+
+	async route(request, env, ctx) {
 		const url = new URL(request.url);
 
 		const id = env.CHAT_ROOM.idFromName('chat-room');
@@ -95,9 +142,12 @@ export default {
 		}
 
 		if (url.pathname.startsWith('/api/')) {
-			// For flow posts, overwrite any client-supplied IP header so the
-			// per-node daily ceiling cannot be bypassed by spoofing it.
-			if (url.pathname === '/api/flow' && request.method === 'POST') {
+			// Both writes and bottle/flow reads need the real client IP for
+			// rate limiting. GET reads used to pass through with no x-node-ip,
+			// so their limiters could never see an address.
+			const needsIp = (url.pathname === '/api/flow' || url.pathname === '/api/bottle' || url.pathname === '/api/claim') ||
+				(request.method === 'POST');
+			if (needsIp) {
 				const headers = new Headers(request.headers);
 				headers.set('x-node-ip', request.headers.get('CF-Connecting-IP') || 'unknown');
 				return stub.fetch(new Request(request, { headers }));
@@ -105,7 +155,17 @@ export default {
 			return stub.fetch(request);
 		}
 
-		return env.ASSETS.fetch(request);
+		const assetRes = await env.ASSETS.fetch(request);
+		const secHeaders = new Headers(assetRes.headers);
+		secHeaders.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+		secHeaders.set('X-Content-Type-Options', 'nosniff');
+		secHeaders.set('Referrer-Policy', 'no-referrer');
+		secHeaders.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+		return new Response(assetRes.body, {
+			status: assetRes.status,
+			statusText: assetRes.statusText,
+			headers: secHeaders
+		});
 	}
 };
 
@@ -152,7 +212,7 @@ export class ChatRoom {
 	async alarm() {
 		const now = Date.now();
 		const stale = [];
-		const prefixes = ['bottle:', 'ban:', 'pause:', 'reportrl:', 'bottlerl:', 'report:', 'flow:', 'flowrl:', 'flowipl:', 'flowthread:'];
+		const prefixes = ['bottle:', 'ban:', 'pause:', 'reportrl:', 'bottlerl:', 'bottleiprl:', 'claimrl:', 'report:', 'mb:', 'meta:', 'flow:', 'flowrl:', 'flowipl:', 'flowthread:', 'getrl:'];
 		for (const prefix of prefixes) {
 			const list = await this.state.storage.list({ prefix });
 			for (const [key, v] of list) {
@@ -162,10 +222,26 @@ export class ChatRoom {
 					if (v && v.until !== 0 && Number(v.until) < now) stale.push(key);
 				} else if (prefix === 'ban:') {
 					if (!v || Number(v.until || v.ts || 0) < now) stale.push(key);
+				} else if (prefix === 'mb:') {
+					if (!v || now - (v.ts || 0) > MAILBOX_TTL_MS) stale.push(key);
+				} else if (prefix === 'meta:') {
+					const channel = key.slice(5);
+					if (this.channels && this.channels[channel]) continue;
+					const touched = Math.max(Number(v && v.emptySince) || 0, Number(v && v.createdAt) || 0);
+					if (!v || !v.exists) {
+						if (now - touched > 24 * 3600 * 1000) stale.push(key);
+					} else if (v.ttlHours > 0 && v.emptySince
+						&& now - v.emptySince > v.ttlHours * 3600 * 1000 + 7 * 24 * 3600 * 1000) {
+						stale.push(key);
+					}
 				} else if (prefix === 'flow:') {
 					if (!v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS) stale.push(key);
+				} else if (prefix === 'claimrl:') {
+					if (!v || now - (v.ts || 0) > CLAIM_FAIL_WINDOW_MS) stale.push(key);
 				} else if (prefix === 'flowrl:' || prefix === 'flowipl:' || prefix === 'flowthread:') {
 					if (!v || now - (v.ts || 0) > FLOW_DAY_MS) stale.push(key);
+				} else if (prefix === 'getrl:') {
+					if (!v || now - (v.ts || 0) > GET_RL_WINDOW_MS) stale.push(key);
 				} else if (!v || now - (v.ts || Number(v)) > (prefix === 'bottle:' ? BOTTLE_TTL_MS : 60 * 1000)) {
 					stale.push(key);
 				}
@@ -319,7 +395,7 @@ export class ChatRoom {
 			// Public: encrypted table bottles. The Worker only ever sees
 			// ciphertext and opaque device hashes.
 			if (path === '/api/bottle' && method === 'GET') {
-				return this.handleBottleGet(url);
+				return this.handleBottleGet(url, request);
 			}
 			if (path === '/api/bottle' && method === 'POST') {
 				return this.handleBottlePost(request);
@@ -328,7 +404,7 @@ export class ChatRoom {
 			// Public: bottles that travel between tables. Same ciphertext-only
 			// model as /api/bottle — the Worker never sees the group key.
 			if (path === '/api/flow' && method === 'GET') {
-				return this.handleFlowGet(url);
+				return this.handleFlowGet(url, request);
 			}
 			if (path === '/api/flow' && method === 'POST') {
 				return this.handleFlowPost(request);
@@ -344,7 +420,9 @@ export class ChatRoom {
 			// as the node has an owner.
 			if (path === '/api/claim' && method === 'POST') {
 				const body = await readJson(request);
-				return this.handleClaim(body && body.token);
+				const rawIp = request.headers.get('x-node-ip') || request.headers.get('CF-Connecting-IP') || 'unknown';
+				const claimIp = (sha256Hex('claim|' + String(rawIp)) || '').slice(0, 12);
+				return this.handleClaim(body && body.token, claimIp);
 			}
 
 			// Public: does this node still need to be claimed? Used by the setup
@@ -354,7 +432,9 @@ export class ChatRoom {
 				return json({
 					ok: true,
 					claimed: !!node.ownerHash,
+					claimMode: node.ownerHash ? null : this.claimMode(),
 					disabled: !!node.disabled,
+					allowPlainReports: !!node.allowPlainReports,
 					serverKeyFingerprint: await this.keyFingerprint()
 				});
 			}
@@ -384,7 +464,7 @@ export class ChatRoom {
 			]);
 			return json({
 				ok: true,
-				node: { claimed: !!node.ownerHash, disabled: !!node.disabled },
+				node: { claimed: !!node.ownerHash, disabled: !!node.disabled, allowPlainReports: !!node.allowPlainReports },
 				brand,
 				tags,
 				reports,
@@ -491,6 +571,15 @@ export class ChatRoom {
 			return json({ ok: true, disabled });
 		}
 
+		// Exact-text attachments on reports are OFF unless the owner turns them on.
+		if (path === '/api/admin/reports/plain' && method === 'POST') {
+			const body = await readJson(request);
+			const node = await this.loadNode();
+			node.allowPlainReports = !!(body && body.allow);
+			await this.state.storage.put('node', node);
+			return json({ ok: true, allowPlainReports: node.allowPlainReports });
+		}
+
 		if (path === '/api/admin/reports/clear' && method === 'POST') {
 			const list = await this.state.storage.list({ prefix: 'report:' });
 			if (list.size) await this.state.storage.delete([...list.keys()]);
@@ -515,7 +604,11 @@ export class ChatRoom {
 		const reasonCode = String(body.reason || 'other');
 		const REASONS = { harassment: 'harassment', advertising: 'advertising', illegal: 'illegal', other: 'other' };
 		const reason = REASONS[reasonCode] || 'other';
-		const attached = body.attachPlain === true
+		// Off by default: only when the node owner has switched it on is an
+		// exact text accepted at all. Otherwise it is dropped here, even if a
+		// hand-made request asks for it.
+		const reportNode = await this.loadNode();
+		const attached = (reportNode.allowPlainReports === true && body.attachPlain === true)
 			? String(body.plain || '').trim().slice(0, REPORT_MAX_CHARS)
 			: '';
 		// A coarse address, not a full IP: enough to spot a pattern, not enough
@@ -560,11 +653,39 @@ export class ChatRoom {
 	// is only ever compared with a hash and then discarded.
 	// A spent token stays spent even if RESET_OWNER clears the node: to take a
 	// node back the operator must set BOTH a new CLAIM_TOKEN and RESET_OWNER.
-	async handleClaim(token) {
+	claimMode() {
+		const tok = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
+		if (tok) return isStrongClaimToken(tok) ? 'token' : 'weak';
+		return String((this.env && this.env.ALLOW_UNCLAIMED) || '') === '1' ? 'open' : 'none';
+	}
+
+	async claimThrottled(ip) {
+		const now = Date.now();
+		const ipRec = await this.state.storage.get('claimrl:' + ip);
+		if (ipRec && now - (ipRec.ts || 0) < CLAIM_FAIL_WINDOW_MS && (ipRec.n || 0) >= CLAIM_FAIL_MAX_PER_IP) return true;
+		const totRec = await this.state.storage.get('claimrl:total');
+		if (totRec && now - (totRec.ts || 0) < CLAIM_FAIL_WINDOW_MS && (totRec.n || 0) >= CLAIM_FAIL_MAX_TOTAL) return true;
+		return false;
+	}
+
+	async claimFailed(ip) {
+		const now = Date.now();
+		for (const [k, max] of [['claimrl:' + ip, CLAIM_FAIL_MAX_PER_IP], ['claimrl:total', CLAIM_FAIL_MAX_TOTAL]]) {
+			const cur = await this.state.storage.get(k);
+			const fresh = !cur || now - (cur.ts || 0) >= CLAIM_FAIL_WINDOW_MS;
+			const nextN = Math.min(max + 1, (fresh ? 0 : (cur.n || 0)) + 1);
+			await this.state.storage.put(k, { n: nextN, ts: fresh ? now : cur.ts });
+		}
+	}
+
+	async handleClaim(token, ip) {
 		const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 		if (!claimToken) return json({ ok: false, error: 'claim_token_required' }, 403);
+		if (!isStrongClaimToken(claimToken)) return json({ ok: false, error: 'claim_token_weak' }, 403);
+		if (await this.claimThrottled(ip)) return json({ ok: false, error: 'too_many_attempts' }, 429);
 		const supplied = String(token || '').trim();
 		if (!supplied || !safeEqual(sha256Hex(claimToken) || '', sha256Hex(supplied) || '')) {
+			await this.claimFailed(ip);
 			return json({ ok: false, error: 'bad_claim_token' }, 403);
 		}
 
@@ -616,6 +737,9 @@ export class ChatRoom {
 			const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 			let issuedOwnerSecret = null;
 			let usedKey = null;
+			if (claimToken && !isStrongClaimToken(claimToken)) {
+				return { isOwner: false, claimed: false, reason: 'claim_token_weak' };
+			}
 			if (claimToken) {
 				// The token is only redeemed, never stored. The real owner proof
 				// is a fresh random secret generated here and handed back once
@@ -1055,9 +1179,30 @@ export class ChatRoom {
 		return tag;
 	}
 
-	async handleBottleGet(url) {
+	// Shared GET limiter. Keyed by IP hash + endpoint + tag so one visitor
+	// polling normally never trips it, while a hammering address is cut off.
+	async getRateLimited(scope, request) {
+		try {
+			const rawIp = String((request && request.headers && request.headers.get('x-node-ip')) || '').slice(0, 64);
+			if (!rawIp || rawIp === 'unknown') return false; // no IP signal: skip
+			const ipHash = (sha256Hex('getip|' + rawIp) || '').slice(0, 16);
+			const key = 'getrl:' + scope + ':' + ipHash;
+			const now = Date.now();
+			const rec = (await this.state.storage.get(key)) || { n: 0, ts: now };
+			if (now - (rec.ts || 0) > GET_RL_WINDOW_MS) { rec.n = 0; rec.ts = now; }
+			if (rec.n >= GET_RL_MAX) return true;
+			rec.n = (rec.n || 0) + 1;
+			await this.state.storage.put(key, rec);
+			return false;
+		} catch (e) {
+			return false; // limiter failure must not break reads
+		}
+	}
+
+	async handleBottleGet(url, request) {
 		const tagId = String(url.searchParams.get('tag') || '').slice(0, 24);
 		if (!LIMITS.tagIdPattern.test(tagId)) return json({ ok: false, error: 'bad_tag' }, 400);
+		if (await this.getRateLimited('bottle', request)) return json({ ok: false, error: 'rate_limited' }, 429);
 		if (!await this.loadBottleTag(tagId)) return json({ ok: false, error: 'not_found' }, 404);
 		const dh = String(url.searchParams.get('dh') || '').slice(0, 64);
 		const list = await this.state.storage.list({ prefix: 'bottle:' + tagId + ':' });
@@ -1094,6 +1239,13 @@ export class ChatRoom {
 		}
 
 		const now = Date.now();
+		const rawIp = request.headers.get('x-node-ip') || request.headers.get('CF-Connecting-IP') || 'unknown';
+		const ipHash = (sha256Hex('bottle|' + String(rawIp)) || '').slice(0, 12);
+		const ipKey = 'bottleiprl:' + ipHash + ':' + tagId;
+		const lastIp = await this.state.storage.get(ipKey);
+		if (lastIp && now - (lastIp.ts || 0) < BOTTLE_IP_RL_MS) return json({ ok: false, error: 'rate_limited' }, 429);
+		await this.state.storage.put(ipKey, { ts: now });
+
 		const rlKey = 'bottlerl:' + dh + ':' + tagId;
 		const last = await this.state.storage.get(rlKey);
 		if (last && now - last < BOTTLE_RL_MS) return json({ ok: false, error: 'rate_limited' }, 429);
@@ -1104,18 +1256,37 @@ export class ChatRoom {
 		const list = await this.state.storage.list({ prefix: 'bottle:' + tagId + ':' });
 		const stale = [];
 		let count = 0;
+		let fromThisIp = 0;
 		for (const [key, v] of list) {
-			if (!v || now - (v.ts || 0) > BOTTLE_TTL_MS) stale.push(key); else count++;
+			if (!v || now - (v.ts || 0) > BOTTLE_TTL_MS) stale.push(key);
+			else { count++; if (v.ih === ipHash) fromThisIp++; }
 		}
 		if (stale.length) await this.state.storage.delete(stale);
+		if (fromThisIp >= BOTTLE_IP_MAX_PER_TAG) return json({ ok: false, error: 'rate_limited' }, 429);
 		if (count >= BOTTLE_MAX_PER_TAG) return json({ ok: false, error: 'full' }, 403);
 
 		const id = String(now).padStart(14, '0') + '-' + (randomId(4) || 'x');
-		await this.state.storage.put('bottle:' + tagId + ':' + id, { id, c: cipher, ts: now, dh });
+		await this.state.storage.put('bottle:' + tagId + ':' + id, { id, c: cipher, ts: now, dh, ih: ipHash });
 		return json({ ok: true, id });
 	}
 
 	// ---- Bottles that travel between tables --------------------------------
+
+	async checkTagAccess(tagId, dh) {
+		const tag = await this.loadBottleTag(tagId);
+		if (!tag) return { ok: false, status: 404, error: 'not_found' };
+		const pause = await this.state.storage.get('pause:' + tagId);
+		if (pause && (pause.until === 0 || Number(pause.until) > Date.now())) {
+			return { ok: false, status: 403, error: 'paused' };
+		}
+		if (!isTagOpen(tag, Date.now())) {
+			return { ok: false, status: 403, error: 'closed_hours' };
+		}
+		if (dh && await this.state.storage.get('ban:' + tagId + ':' + dh)) {
+			return { ok: false, status: 403, error: 'banned' };
+		}
+		return { ok: true, tag };
+	}
 
 	async pickFlowTarget(fromTagId) {
 		const list = await this.state.storage.list({ prefix: 'tag:' });
@@ -1124,18 +1295,23 @@ export class ChatRoom {
 			const id = key.slice(4);
 			if (!tag || tag.enabled === false || id === fromTagId) continue;
 			if (!LIMITS.tagIdPattern.test(id)) continue;
+			if (!isTagOpen(tag, Date.now())) continue;
+			const pause = await this.state.storage.get('pause:' + id);
+			if (pause && (pause.until === 0 || Number(pause.until) > Date.now())) continue;
 			pool.push(id);
 		}
 		if (!pool.length) return null;
 		return pool[Math.floor(Math.random() * pool.length)];
 	}
 
-	async handleFlowGet(url) {
+	async handleFlowGet(url, request) {
 		const tagId = String(url.searchParams.get('tag') || '').slice(0, 24);
 		const dh = String(url.searchParams.get('dh') || '').slice(0, 64);
 		if (!LIMITS.tagIdPattern.test(tagId)) return json({ ok: false, error: 'bad_tag' }, 400);
 		if (!/^[A-Za-z0-9_-]{8,64}$/.test(dh)) return json({ ok: false, error: 'bad_device' }, 400);
-		if (!await this.loadBottleTag(tagId)) return json({ ok: false, error: 'not_found' }, 404);
+		if (await this.getRateLimited('flow', request)) return json({ ok: false, error: 'rate_limited' }, 429);
+		const access = await this.checkTagAccess(tagId, dh);
+		if (!access.ok) return json({ ok: false, error: access.error }, access.status);
 		const now = Date.now();
 		const list = await this.state.storage.list({ prefix: 'flow:' + tagId + ':' });
 		const items = [];
@@ -1144,7 +1320,7 @@ export class ChatRoom {
 			if (!v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS) { stale.push(key); continue; }
 			if (v.dh === dh) continue; // a table never sees its own bottle come back
 			// `from` only tells a reply where to land; the client never renders it.
-			items.push({ id: v.id, c: v.c, r: Number(v.r) || 1, from: v.from || '' });
+			items.push({ id: v.id, tid: v.tid || v.id, c: v.c, r: Number(v.r) || 1, from: v.from || '' });
 		}
 		if (stale.length) await this.state.storage.delete(stale);
 		items.sort((a, b) => String(b.id).localeCompare(String(a.id)));
@@ -1157,11 +1333,16 @@ export class ChatRoom {
 		const to = String((body && body.to) || '').slice(0, 24);
 		const cipher = String((body && body.c) || '');
 		const dh = String((body && body.dh) || '').slice(0, 64);
-		const round = Math.max(1, Math.min(FLOW_MAX_ROUND, Number((body && body.r) || 1)));
+		const rawRound = body && body.r !== undefined ? Number(body.r) : 1;
+		if (!Number.isInteger(rawRound) || rawRound < 1 || rawRound > FLOW_MAX_ROUND) {
+			return json({ ok: false, error: 'bad_round' }, 400);
+		}
+		const round = rawRound;
 		if (!LIMITS.tagIdPattern.test(from)) return json({ ok: false, error: 'bad_tag' }, 400);
 		if (!cipher || cipher.length > BOTTLE_MAX_CIPHER_CHARS) return json({ ok: false, error: 'too_long' }, 400);
 		if (!/^[A-Za-z0-9_-]{8,64}$/.test(dh)) return json({ ok: false, error: 'bad_device' }, 400);
-		if (!await this.loadBottleTag(from)) return json({ ok: false, error: 'not_found' }, 404);
+		const fromAccess = await this.checkTagAccess(from, dh);
+		if (!fromAccess.ok) return json({ ok: false, error: fromAccess.error }, fromAccess.status);
 		if (round > 1 && (!to || !LIMITS.tagIdPattern.test(to))) {
 			return json({ ok: false, error: 'no_target' }, 400);
 		}
@@ -1172,13 +1353,12 @@ export class ChatRoom {
 		if (now - (rl.ts || 0) > FLOW_DAY_MS) { rl.n = 0; rl.ts = now; }
 		if (rl.n >= FLOW_PER_DEVICE_DAY) return json({ ok: false, error: 'rate_limited' }, 429);
 
-		// Cloudflare sets this header on the incoming request, so a visitor
-		// cannot rotate `dh` to get an unlimited number of throws per day.
-		const ip = String(request.headers.get('x-node-ip') || '').slice(0, 64);
+		const rawIp = String(request.headers.get('x-node-ip') || '').slice(0, 64);
 		let ipRl = null;
 		let ipKey = '';
-		if (ip && ip !== 'unknown') {
-			ipKey = 'flowipl:' + ip;
+		if (rawIp && rawIp !== 'unknown') {
+			const ipHash = (sha256Hex('flowip|' + rawIp) || '').slice(0, 16);
+			ipKey = 'flowipl:' + ipHash;
 			ipRl = (await this.state.storage.get(ipKey)) || { n: 0, ts: now };
 			if (now - (ipRl.ts || 0) > FLOW_DAY_MS) { ipRl.n = 0; ipRl.ts = now; }
 			if (ipRl.n >= FLOW_PER_IP_DAY) return json({ ok: false, error: 'rate_limited' }, 429);
@@ -1189,17 +1369,35 @@ export class ChatRoom {
 		if (!target || !LIMITS.tagIdPattern.test(target) || target === from) {
 			return json({ ok: false, error: 'no_target' }, 404);
 		}
-		if (!await this.loadBottleTag(target)) return json({ ok: false, error: 'no_target' }, 404);
+		const toAccess = await this.checkTagAccess(target, null);
+		if (!toAccess.ok) return json({ ok: false, error: 'no_target' }, 404);
 
-		// One canonical thread per unordered tag pair. Three messages total —
-		// throw, reply, reply-back — enforced here rather than only in the UI,
-		// so a hand-crafted client cannot keep a thread alive indefinitely.
 		const pair = [from, target].sort();
-		const threadKey = 'flowthread:' + pair[0] + ':' + pair[1];
-		const thread = (await this.state.storage.get(threadKey)) || { n: 0, ts: now };
-		if (now - (thread.ts || 0) > FLOW_DAY_MS) { thread.n = 0; thread.ts = now; }
-		if (round > 1 && thread.n < 1) return json({ ok: false, error: 'no_thread' }, 400);
-		if (thread.n >= FLOW_MAX_ROUND) return json({ ok: false, error: 'round_full' }, 403);
+		const reqTid = String((body && body.tid) || '').slice(0, 40);
+		const id = String(now).padStart(14, '0') + '-' + (randomId(4) || 'x');
+		const tid = round === 1 ? id : reqTid;
+
+		let threadKey = '';
+		let thread = null;
+		if (round > 1) {
+			if (!tid || !/^[0-9]{14}-[A-Za-z0-9_-]{1,16}$/.test(tid)) {
+				return json({ ok: false, error: 'no_thread' }, 400);
+			}
+			threadKey = 'flowthread:' + tid;
+			thread = await this.state.storage.get(threadKey);
+			if (!thread || now - (thread.ts || 0) > FLOW_DAY_MS || thread.n < 1) {
+				return json({ ok: false, error: 'no_thread' }, 400);
+			}
+			if (!Array.isArray(thread.pair) || thread.pair[0] !== pair[0] || thread.pair[1] !== pair[1]) {
+				return json({ ok: false, error: 'bad_direction' }, 403);
+			}
+			if (thread.n >= FLOW_MAX_ROUND) return json({ ok: false, error: 'round_full' }, 403);
+			if (round !== thread.n + 1) return json({ ok: false, error: 'bad_round' }, 400);
+			if (thread.lastFrom && thread.lastFrom === from) return json({ ok: false, error: 'bad_direction' }, 403);
+		} else {
+			threadKey = 'flowthread:' + tid;
+			thread = { n: 0, ts: now, pair, lastFrom: '' };
+		}
 
 		const list = await this.state.storage.list({ prefix: 'flow:' + target + ':' });
 		const stale = [];
@@ -1212,10 +1410,9 @@ export class ChatRoom {
 
 		await this.state.storage.put(rlKey, { n: rl.n + 1, ts: rl.ts || now });
 		if (ipKey && ipRl) await this.state.storage.put(ipKey, { n: ipRl.n + 1, ts: ipRl.ts || now });
-		await this.state.storage.put(threadKey, { n: thread.n + 1, ts: thread.ts || now });
-		const id = String(now).padStart(14, '0') + '-' + (randomId(4) || 'x');
-		await this.state.storage.put('flow:' + target + ':' + id, { id, c: cipher, from, dh, ts: now, r: round });
-		return json({ ok: true, id, to: target });
+		await this.state.storage.put(threadKey, { n: thread.n + 1, ts: thread.ts || now, pair, lastFrom: from });
+		await this.state.storage.put('flow:' + target + ':' + id, { id, tid, c: cipher, from, dh, ts: now, r: round });
+		return json({ ok: true, id, tid, to: target });
 	}
 
 	// ---- Room settings -------------------------------------------------------

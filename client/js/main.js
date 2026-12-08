@@ -36,7 +36,8 @@ import { startIdleWatch, markActivity, consumeIdleNotice } from './util.idle.js'
 // NFC tap-link support
 // NFC 碰一碰链接支持
 import { applyNfcHash, showBanner, bindDeniedBanner, maybePromptClaim } from './util.nfc.js';
-import { mountFlow, ensureFlowGroup } from './util.flow.js';
+import { mountFlow } from './util.flow.js';
+import { mountRestoreEntry } from './util.restore.js';
 
 // Message in a bottle: a whole conversation packed into the URL fragment.
 // Checked before the room/tag/claim flow so a bottle link is never consumed
@@ -45,7 +46,7 @@ import { initBottle } from './util.bottle.js';
 
 // White-label brand config, loaded before the UI renders so the buyer's name
 // is in place from the first paint.
-import { loadBrand, applyBrandToDocument, onBrandChange } from './util.brand.js';
+import { loadBrand, applyBrandToDocument, onBrandChange, renderLegalBar } from './util.brand.js';
 
 // 从 util.theme.js 中导入主题功能函数
 // Import theme functions from util.theme.js
@@ -430,8 +431,10 @@ window.addEventListener('DOMContentLoaded', () => {
 	// Make sure the owner's first tag link already carries a group key. A
 	// visitor arriving through a link has its key in the fragment, which
 	// currentFlowGroup() prefers over anything derived locally.
-	ensureFlowGroup().catch(() => {});
 	mountFlow();
+	// New-device recovery lives on the login page: the in-admin restore button
+	// is unreachable without an owner secret, which is the very thing to recover.
+	mountRestoreEntry();
 	maybePromptClaim().catch(() => {});
 });
 
@@ -439,6 +442,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 监听语言切换事件
 window.addEventListener('languageChange', (event) => {
 	updateStaticTexts();
+	renderLegalBar(document.getElementById('login-legal-bar'));
 });
 
 // 全局拖拽文件自动打开附件功能
@@ -484,4 +488,12 @@ document.addEventListener('drop', (e) => {
 	e.preventDefault();
 	dragCounter = 0;
 	hasTriggeredAttach = false;
+});
+
+// Elements marked role="button" (the send and join controls) must work from the keyboard.
+document.addEventListener('keydown', (e) => {
+	if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('div[role="button"][tabindex]')) {
+		e.preventDefault();
+		e.target.click();
+	}
 });

@@ -38,13 +38,18 @@ if exist "node_modules\.package-lock.json" (
 echo.
 
 echo [3/5] Preparing the web app
-if exist "dist\index.html" (
-  echo       using the prebuilt app - skipping build
-) else (
+rem Source tree (client\ present): always rebuild, so a stale dist can never
+rem be published. Portable bundle (no client\ folder): use the shipped dist.
+if exist "client\index.html" (
+  echo       source found - building a fresh copy of the app
   call npm run build
   if errorlevel 1 goto fail_build
   if not exist "dist\index.html" goto fail_build
   echo       dist\index.html created
+) else if exist "dist\index.html" (
+  echo       using the prebuilt app
+) else (
+  goto fail_build
 )
 echo.
 
@@ -62,8 +67,8 @@ if not defined CLAIM_TOKEN (
 )
 if not defined CLAIM_TOKEN goto fail_token
 > "%CLAIM_FILE%" echo !CLAIM_TOKEN!
-echo       token saved to claim-token.txt - keep that file, it is your
-echo       recovery key if you ever lose access to this node
+echo       token saved to claim-token.txt - one-time use only. After claiming,
+echo       download your Owner Backup in Node Admin (or update CLAIM_TOKEN + RESET_OWNER).
 echo.
 
 echo [5/5] Publishing to Cloudflare
@@ -132,7 +137,8 @@ echo   everyone who taps it on the same day lands in the same room,
 echo   and the next day is a fresh room.
 echo.
 echo   Saved to: deployed-url.txt  and  claim-link.txt
-echo   Keep claim-token.txt somewhere safe.
+echo   The claim token is used once. After claiming, download your
+echo   encrypted Owner backup in Settings - that is your recovery.
 echo.
 start "" "!CLAIM_URL!"
 echo Press any key to close this window.

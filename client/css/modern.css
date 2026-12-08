@@ -213,7 +213,7 @@ body {
 }
 
 .bubble.me {
-	background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
+	background: linear-gradient(135deg, var(--color-accent, #4f46e5) 0%, color-mix(in srgb, var(--color-accent, #4f46e5) 82%, #1e1b4b) 100%);
 	color: #fff;
 	border-bottom-right-radius: 5px;
 	box-shadow: 0 8px 22px -12px rgba(79, 70, 229, .65);
@@ -368,7 +368,7 @@ body {
 	height: 38px;
 	min-width: 38px;
 	border-radius: 11px;
-	background: linear-gradient(135deg, #4f46e5, #6d28d9);
+	background: linear-gradient(135deg, var(--color-accent, #4f46e5), color-mix(in srgb, var(--color-accent, #4f46e5) 82%, #1e1b4b));
 	box-shadow: 0 8px 18px -10px rgba(79, 70, 229, .8);
 	margin: 0 0 1px 8px;
 }
@@ -423,7 +423,7 @@ body {
 	-webkit-backdrop-filter: var(--panel-blur);
 	backdrop-filter: var(--panel-blur);
 }
-.settings-header { min-height: 68px; padding: 0 20px; }
+.settings-header { min-height: 68px; padding: 0 20px; background: var(--color-surface, #ffffff); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 2; }
 .settings-title { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
 
 .settings-content { padding: 20px 18px 40px; }
@@ -615,7 +615,7 @@ body {
 
 /* ---------------- Login card ---------------- */
 
-.login-container { min-height: 100vh; }
+.login-container { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 16px; box-sizing: border-box; }
 
 .flip-card-front,
 .flip-card-back {
@@ -633,7 +633,7 @@ body {
 	right: 36px;
 	height: 3px;
 	border-radius: 0 0 3px 3px;
-	background: linear-gradient(90deg, #4f46e5, #7c3aed 55%, #38bdf8);
+	background: linear-gradient(90deg, var(--color-accent, #4f46e5), color-mix(in srgb, var(--color-accent, #4f46e5) 75%, #38bdf8));
 }
 
 .login-container h1,
@@ -709,7 +709,7 @@ body {
 	width: 100%;
 	border: 0;
 	border-radius: var(--radius-control);
-	background: linear-gradient(135deg, #4f46e5, #6d28d9);
+	background: linear-gradient(135deg, var(--color-accent, #4f46e5), color-mix(in srgb, var(--color-accent, #4f46e5) 82%, #1e1b4b));
 	color: #fff;
 	font-family: inherit;
 	font-size: 15px;
@@ -786,7 +786,7 @@ body {
 
 .file-upload-send-btn {
 	border-radius: var(--radius-control);
-	background: linear-gradient(135deg, #4f46e5, #6d28d9);
+	background: linear-gradient(135deg, var(--color-accent, #4f46e5), color-mix(in srgb, var(--color-accent, #4f46e5) 82%, #1e1b4b));
 }
 
 .file-upload-cancel-btn {
@@ -918,3 +918,4 @@ body {
 	.rightbar-header { min-height: 60px; }
 	.chat-attach-btn-abs { right: -24px; }
 }
+

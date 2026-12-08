@@ -1,5 +1,78 @@
 # Changelog
 
+## 4.3.8 (production hardening: recovery, per-tab flow, byte-accurate limits)
+
+Fixes the owner-review defect list D01–D08 on top of 4.3.7. NFC data format,
+Worker name and Durable Object migrations are unchanged. Flow tag identity
+(D10) and WebSocket tiered limits (D11) remain deliberately out of scope.
+
+- **Recovery on a new device (D01).** The login page now has a "Restore owner
+  access" entry: choose the encrypted backup and enter its passphrase to
+  restore the master seed + owner secret locally, with no server call. Node
+  Admin can also create a one-time `#owner=` link that makes another device the
+  owner without joining any room. The in-admin restore button is unchanged.
+- **Per-tab Flow context (D02).** Tag id and group key are stored in
+  sessionStorage (localStorage fallback), so two open tag links no longer
+  cross-contaminate. Added a two-tab isolation test.
+- **Claim/status race (D03).** A shared `claimInProgress` flag suppresses the
+  claim prompt while a token is being redeemed, including out-of-order status
+  responses. Added a deferred-response race test.
+- **Read-path limits & byte-accurate bodies (D04).** Bottle and flow GET reads
+  are rate limited per address; GET requests now carry the real client IP;
+  `readJson` counts UTF-8 bytes, not UTF-16 code units.
+- **Backup KDF upgrade (D05).** New backups use PBKDF2-SHA256 with 600000
+  iterations and a versioned format. Older 150000-iteration backups still
+  restore: the iteration count is read from each file's own `kdf` tag.
+- **Release tag from source (D06).** CI derives `RELEASE_TAG` from
+  `package.json` at runtime and rejects a build whose CHANGELOG top section
+  disagrees with that version. No more hard-coded tag that can overwrite an
+  older release.
+- **Docs aligned (D07/D08).** Connection limit, test count and the claim-token
+  steps now match the code and the guided setup page; bottle success copy no
+  longer claims delivery ("Sent to the table network"). Test chapter states
+  that dependencies must be installed first.
+- New tests: `claim-race` and `restore-ui`; flow and hardening suites extended
+  for per-tab isolation, byte counting and GET limits.
+- **Versioned release asset names (D09).** The downloadable assets are now
+  `nfc-tap-chat-v4.3.8.zip` (portable deployer) and
+  `one-tap-chat-v4.3.8.zip` (source kit), replacing the generic
+  `portable-win.zip` / `portable-source.zip`. CI derives both names from
+  `package.json`, so they track the shipped tag automatically; the permanent
+  v1.0 base asset keeps its original name and is never touched. The setup
+  page links to the exact versioned asset.
+
+## 4.3.7 (one skin, brand-driven, light + dark; merge of 4.3.6 and 4.3.2-hardened)
+
+Built on the 4.3.6 source (claim modal, CI dry-run, NAT limits, claim-ui test) with the 4.3.2-hardened fixes put back.
+
+- **Skin follows the brand colour.** The system-style skin reads tokens only. `--color-accent` (from Brand settings) now drives the login button, send button, own bubbles, active room, focus rings, dialog buttons and settings controls. The text on top of the accent is chosen automatically (white, or black for light colours such as yellow).
+- **Dark mode, complete.** One dark token set (true-black grey ramp, system-dark blue default) replaces the half-finished block in `modern.css`. Covers login, chat, sidebar, settings, admin, dialogs, claim modal, upload sheet, menus, flow-bottle dialogs and the emoji picker. `color-scheme: light dark` so native controls follow.
+- **Plaintext report attachment is OFF by default.** New owner switch in Node Admin → Security ("Let reporters attach the exact text"). While off, the Worker discards any attached text even if a client sends it, and the report form does not offer it.
+- **Recovery wording unified** in `package.json`, `wrangler.toml`, `MANUAL-EN.md` and `deploy.cmd`: the claim token works once; recovery is the encrypted Owner backup, or a new `CLAIM_TOKEN` together with a new `RESET_OWNER`. `package-lock.json` now matches the version.
+- **`deploy.cmd` can no longer publish a stale `dist/`.** If the source tree is present it always rebuilds; the shipped `dist/` is used only by the portable bundle (no `client/`). `dist/` is rebuilt for this release.
+- **Accessibility:** composer is keyboard-focusable, join/send controls are real keyboard targets (Enter/Space), icons use `currentColor`.
+- **Security headers** on every API response (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `frame-ancestors 'none'`); assets keep the full CSP from 4.3.6.
+- Image `src` is limited to inline raster images (one shared `safeImageSrc`).
+- New tests: `hardening` (plaintext switch, IP hashing, limits, headers) and `theme` (brand colour contrast, no hardcoded accent, dark token set).
+
+## 4.3.6 (claim overlay visibility, brand gradients, dark mode & CI dry-run)
+
+- **Claim overlay fix:** Added `.show` class to `#claim-panel` overlay so unclaimed nodes render visibly instead of staying at `opacity: 0`; added backdrop click-to-close, focus trap, and focus restoration.
+- **Brand gradients & dark mode:** `.login-btn`, `.send-message-btn`, and `.bubble.me` now derive from `var(--color-accent)` instead of hardcoded `#4f46e5`; added `@media (prefers-color-scheme: dark)` tokens, opaque `.settings-header`, centered `.login-container`, and live `renderLegalBar()` refresh on `languageChange`.
+- **CI dry-run target:** `portable-bundle.yml` now runs `wrangler deploy --dry-run` inside `base/unpacked/portable` and verifies `client/js/util.aead.js`.
+
+## 4.3.5 (hardening + portable bundle + UX polish)
+
+- **Portable bundle fix:** CI now copies `client/js/util.aead.js` alongside `worker/` and runs `npx wrangler deploy --dry-run` before packing.
+- **Claim UX & security:** Unclaimed node prompt now renders inside an accessible modal overlay (`role="dialog"`, `aria-modal`, close button, Esc), aligns token length validation to 20–64 chars, and maps `claim_token_used` / `bad_claim_token` in all 5 languages. `deploy.cmd` clarifies that `claim-token.txt` is one-time use.
+- **Brand accent propagation:** Setting `accentColor` now updates `--color-accent-hover` and `--color-accent-soft` via `color-mix()`.
+- **Shared-NAT friendly limits:** Raised `MAX_CONN_PER_IP` to 60 and `FLOW_PER_IP_DAY` to 24; hardened `showImageModal()` with `safeImageSrc()`.
+
+## 4.3.2 – 4.3.4 (security & compliance pass)
+
+- Restored Worker CSP + security response headers (`frame-ancestors 'none'`, `nosniff`, `no-referrer`), persistent DO-backed claim throttling, `safeImageSrc()` Data URL whitelist, and `readJson()` 64KB body cap.
+- Added Preferences / Node Admin tabs with keyboard ARIA support, `Legal Bar` with built-in Terms/Privacy fallback, owner `ensureOwnerFlowGroup()` derivation on tag creation, independent `tid` Flow threads, and EN/ZH bilingual `site/index.html` with local `CLAIM_TOKEN` generator.
+
 ## 4.3.1 (vendor-neutral delivery)
 
 - **No vendor brand in the shipped app.** Flow/Tag localStorage keys moved

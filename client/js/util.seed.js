@@ -9,6 +9,7 @@
 // encrypted backup file contains it.
 
 const SEED_KEY = 'nfc_master_seed';
+let memSeed = null;
 
 function b64url(bytes) {
 	let s = '';
@@ -32,9 +33,8 @@ export function getMasterSeed() {
 		localStorage.setItem(SEED_KEY, seed);
 		return seed;
 	} catch (e) {
-		// Private mode: an ephemeral seed still works for this session, but the
-		// UI warns that links cannot be recovered after a reload.
-		return b64url(crypto.getRandomValues(new Uint8Array(32)));
+		if (!memSeed) memSeed = b64url(crypto.getRandomValues(new Uint8Array(32)));
+		return memSeed;
 	}
 }
 

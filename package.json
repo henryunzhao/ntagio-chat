@@ -1,6 +1,6 @@
 {
   "name": "nfc-tap-chat",
-  "version": "4.3.1",
+  "version": "4.3.8",
   "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
   "main": "worker/index.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "build:docker": "vite build",
-    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs && node test/flow.test.mjs && node test/flow-worker.test.mjs"
+    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs && node test/flow.test.mjs && node test/flow-worker.test.mjs && node test/claim-ui.test.mjs && node test/claim-race.test.mjs && node test/restore-ui.test.mjs && node test/hardening.test.mjs && node test/theme.test.mjs"
   },
   "cloudflare": {
     "label": "NFC One-Tap Encrypted Chat (white-label)",
@@ -18,7 +18,7 @@
     ],
     "bindings": {
       "CLAIM_TOKEN": {
-        "description": "A one-time token to claim your node. Generate one with `openssl rand -hex 32` (or any 32+ character random string) and paste it here. Keep a copy: it is the only way back if you lose the owner key."
+        "description": "A one-time setup key used once to claim your node (at least 20 random letters and digits; the setup page can generate one for you). It stops working after you claim the node. After claiming, download your encrypted Owner backup in Settings: that is your recovery."
       }
     }
   },
@@ -42,5 +42,6 @@
     "emoji-picker-element": "^1.26.3",
     "fflate": "^0.8.2",
     "js-sha256": "^0.11.0"
-  }
+  },
+  "type": "module"
 }

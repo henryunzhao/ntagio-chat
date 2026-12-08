@@ -11,7 +11,7 @@ const addEmojiPickerStyles = () => {
 	if (document.querySelector('#emoji-picker-styles')) return;
 	const style = document.createElement('style');
 	style.id = 'emoji-picker-styles';
-	style.textContent = `emoji-picker{--background:#fff;--border-color:rgba(0,0,0,0.1);--border-radius:10px;--emoji-padding:0.4rem;--category-emoji-size:1.2rem;--font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;position:absolute;bottom:60px;left:22px;z-index:5;box-shadow:0 3px 12px rgba(0,0,0,0.15);display:none;opacity:0;transform:translateY(-10px) scale(0.95);transition:opacity 0.3s ease,transform 0.3s ease}emoji-picker.show{opacity:1;transform:translateY(0) scale(1)}`;
+	style.textContent = `emoji-picker{--background:var(--color-surface,#fff);--border-color:var(--color-separator,rgba(0,0,0,0.1));--input-border-color:var(--color-separator,rgba(0,0,0,0.1));--input-font-color:var(--color-label,#111);--category-font-color:var(--color-label-secondary,#555);--button-hover-background:var(--color-fill,#eee);--button-active-background:var(--color-fill,#ddd);--indicator-color:var(--color-accent,#007aff);--outline-color:var(--color-accent,#007aff);color-scheme:light dark;--border-radius:10px;--emoji-padding:0.4rem;--category-emoji-size:1.2rem;--font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;position:absolute;bottom:60px;left:22px;z-index:5;box-shadow:0 3px 12px rgba(0,0,0,0.15);display:none;opacity:0;transform:translateY(-10px) scale(0.95);transition:opacity 0.3s ease,transform 0.3s ease}emoji-picker.show{opacity:1;transform:translateY(0) scale(1)}`;
 	document.head.appendChild(style)
 };
 // Setup emoji picker for chat input

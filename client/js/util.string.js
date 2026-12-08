@@ -32,3 +32,12 @@ export function textToHTML(text) {
 		ALLOWED_ATTR: [],     // 不允许任何属性
 	});
 }
+// Only real inline raster images may reach an <img src>. A peer in the room can
+// send any string, and a remote address would make every other member's
+// browser fetch it (tracking pixel). Anything else becomes an empty image.
+const SAFE_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+export const MAX_IMAGE_DATA_CHARS = 16 * 1024 * 1024;
+export function safeImageSrc(value) {
+	if (typeof value !== 'string' || value.length > MAX_IMAGE_DATA_CHARS) return '';
+	return SAFE_IMAGE_RE.test(value) ? value : '';
+}

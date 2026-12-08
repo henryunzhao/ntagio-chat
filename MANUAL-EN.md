@@ -432,7 +432,7 @@ operates a service is the one who answers for how it is used.
 - **Can see:** that some client connected, how many clients are in a room
   (as hashes), and rough message timing and size.
 - **Does store:** room settings, the tag registry, your branding, abuse reports
-  (a fixed reason plus optional text attached by the reporter), encrypted notes
+  (a fixed reason; text from the reporter is stored only if you switched on "Let reporters attach the exact text", which is off by default), encrypted notes
   left for later, and encrypted table bottles for up to 72 hours. Live chat
   messages are never stored.
 - **Owner can read:** table bottles in their own browser, because the owner
@@ -483,10 +483,17 @@ deletes it straight away. It needs a room password of at least 8 characters.
 Photos and files are live only. The server can see that a note exists and how
 big it is, not what it says.
 
-**Lost your owner link and your claim token?** In the Cloudflare dashboard open
-your Worker → Settings → Variables and add `RESET_OWNER` with any new value
-(change it again to reset again). Tags you already wrote keep working. Then
-create a room on the site and you are the owner again.
+**Lost your owner access?** First restore your encrypted Owner backup in
+Settings (Node administration → Owner backup). That brings back both your
+admin access and your tag links.
+
+If you have no backup, you can take the node back from the Cloudflare
+dashboard: open your Worker → Settings → Variables and set **both** a new
+`CLAIM_TOKEN` (at least 20 random letters and digits) **and** a new
+`RESET_OWNER` value, then deploy. The node becomes unclaimed again; open the
+page and enter the new token in the claim box. A claim token only works once,
+so an old one never works again. Tags written with a master seed you no longer
+have cannot be recovered — this is why the backup matters.
 
 ---
 

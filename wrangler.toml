@@ -59,6 +59,7 @@ new_sqlite_classes = ["ChatRoom"]
 #
 #   MODE                Leave unset. "chat" is the default; "drop" is reserved.
 #
-#   RESET_OWNER         Change this value to take the node back if you ever
-#                       lose your owner link. Rooms already written on tags keep
-#                       working; you simply claim the node again.
+#   RESET_OWNER         Change this value, together with a NEW CLAIM_TOKEN, to
+#                       take the node back if you lose your owner access and
+#                       have no Owner backup. A used claim token never works
+#                       again, so both values must change.

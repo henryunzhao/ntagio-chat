@@ -30,6 +30,8 @@ import { adminSectionHtml, bindAdminPanel } from './util.admin.js';
 import { bottleSectionHtml, bindBottleSection } from './util.bottle.js';
 import { tagBottleSectionHtml, bindTagBottleSection } from './util.tagbottle.js';
 import { escapeHTML } from './util.string.js';
+import { getOwnerSecret, isValidOwnerSecret } from './util.roomkeys.js';
+import { renderLegalBar } from './util.brand.js';
 import { showAlert, showConfirm } from './util.dialog.js';
 import {
 	createAvatarSVG,
@@ -121,7 +123,7 @@ function askNotificationPermission(callback) {
 
 // Setup the settings panel UI
 // 设置设置面板 UI
-function setupSettingsPanel() {
+function setupSettingsPanel(options = {}) {
 	const settingsSidebar = $id('settings-sidebar');
 	const settingsContent = $id('settings-content');
 	const settingsTitle = $id('settings-title');
@@ -140,14 +142,23 @@ function setupSettingsPanel() {
 	}// Create settings content HTML
 	const activeRoom = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
 	const currentName = activeRoom && activeRoom.myUserName ? activeRoom.myUserName : '';
+	const storedOwnerSecret = getOwnerSecret();
+	const effectiveOwnerSecret = (activeRoom && activeRoom.ownerSecret) || (isValidOwnerSecret(storedOwnerSecret) ? storedOwnerSecret : '');
 	// Tag-writing tools are owner-only. Visitors just get the normal preferences.
 	// Owner status comes from the server (it checks the owner secret), not from the name typed.
-	const isOwner = !!(activeRoom && activeRoom.isOwner);
+	const isOwner = !!(activeRoom && activeRoom.isOwner) || (!activeRoom && !!effectiveOwnerSecret);
+	const initialTab = (isOwner && options && options.tab === 'admin') ? 'admin' : 'general';
 	const idleChoices = [[15, '15'], [30, '30'], [60, '60'], [0, null]];
 	// Room lifetime is now a free-form number of hours, so a buyer can pick
 	// "2 days" or "12 hours" instead of being limited to four presets.
 	const ttlHours = Number(activeRoom && activeRoom.ttlHours ? activeRoom.ttlHours : 0);
 	settingsContent.innerHTML = `
+		${isOwner ? `
+		<div class="settings-tabs" role="tablist" aria-label="${escapeHTML(t('settings.title', 'Settings'))}">
+			<button type="button" id="settings-tab-general" class="settings-tab-btn ${initialTab === 'general' ? 'active' : ''}" data-settings-tab="general" role="tab" aria-controls="settings-pane-general" aria-selected="${initialTab === 'general' ? 'true' : 'false'}" tabindex="${initialTab === 'general' ? '0' : '-1'}">${t('settings.tab_general', 'Preferences')}</button>
+			<button type="button" id="settings-tab-admin" class="settings-tab-btn ${initialTab === 'admin' ? 'active' : ''}" data-settings-tab="admin" role="tab" aria-controls="settings-pane-admin" aria-selected="${initialTab === 'admin' ? 'true' : 'false'}" tabindex="${initialTab === 'admin' ? '0' : '-1'}">${t('settings.tab_admin', 'Node Admin')}</button>
+		</div>` : ''}
+		<div class="settings-pane" id="settings-pane-general" role="tabpanel" aria-labelledby="settings-tab-general" ${isOwner && initialTab !== 'general' ? 'hidden' : ''}>
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.profile', 'Your profile')}</div>
 			<div class="settings-item">
@@ -157,7 +168,7 @@ function setupSettingsPanel() {
 				</div>
 			</div>
 			<div class="display-name-editor">
-				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="e.g. Alex" autocomplete="off">
+				<input type="text" id="settings-display-name" maxlength="15" value="${escapeHTML(currentName)}" placeholder="${escapeHTML(t('settings.display_name_placeholder', 'e.g. Alex'))}" autocomplete="off">
 				<button type="button" id="settings-display-name-save" class="ui-btn-primary">${t('settings.display_name_save', 'Save')}</button>
 			</div>
 			<div class="settings-item avatar-self-item" style="margin-top:14px">
@@ -181,6 +192,7 @@ function setupSettingsPanel() {
 
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.notification', 'Notification Settings')}</div>
+			<div class="settings-item-desc">${t('settings.notify_exclusive_desc', 'Turning on one automatically turns off the other.')}</div>
 			<div class="settings-item">
 				<div class="settings-item-label">
 					<div>${t('settings.desktop_notifications', 'Desktop Notifications')}</div>
@@ -239,9 +251,37 @@ function setupSettingsPanel() {
 			</div>
 		</div>
 
+		${bottleSectionHtml()}
+
+		${activeRoom && activeRoom.tag && activeRoom.tag.tagId && activeRoom.tag.tagKey ? tagBottleSectionHtml() : ''}
+
+		<div class="settings-section">
+			<div class="settings-section-title">${t('settings.report', 'Report a problem')}</div>
+			<div class="settings-item-desc">${t('settings.report_desc', 'Report this room to the node owner. Only a fixed reason and the time are sent by default.')}</div>
+			<div class="admin-form-row" style="margin-top:10px">
+				<label class="admin-form-label" for="settings-report-reason">${t('report.reason', 'Reason')}</label>
+				<select id="settings-report-reason" class="language-select">
+					<option value="harassment">${t('report.harassment', 'Harassment')}</option>
+					<option value="advertising">${t('report.advertising', 'Advertising')}</option>
+					<option value="illegal">${t('report.illegal', 'Illegal content')}</option>
+					<option value="other">${t('report.other', 'Other')}</option>
+				</select>
+				<div id="settings-report-plain-wrap" hidden>
+					<label class="settings-item-desc settings-check" >
+						<input type="checkbox" id="settings-report-attach">
+						${t('report.attach', 'Attach the exact text (optional, stored in clear text)')}
+					</label>
+					<label class="admin-form-label" for="settings-report-plain">${t('report.plain', 'Exact text')}</label>
+					<textarea id="settings-report-plain" class="bottle-field" maxlength="500" placeholder="${t('report.plain_placeholder', 'Only fill this if you want the owner to see the exact text.')}"></textarea>
+				</div>
+				<button type="button" id="settings-report" class="nfc-copy-btn admin-form-full ui-btn-neutral">${t('settings.report_btn', 'Report')}</button>
+			</div>
+		</div>
+		</div>
+		${isOwner ? `<div class="settings-pane" id="settings-pane-admin" role="tabpanel" aria-labelledby="settings-tab-admin" ${initialTab !== 'admin' ? 'hidden' : ''}>` : ''}
 		${isOwner ? nfcSettingsSectionHtml() : ''}
 
-		${isOwner ? `
+		${isOwner && activeRoom ? `
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.room_controls', 'Room controls (owner)')}</div>
 			<div class="settings-item">
@@ -271,33 +311,8 @@ function setupSettingsPanel() {
 		</div>` : ''}
 
 		${isOwner ? adminSectionHtml() : ''}
-
-		${bottleSectionHtml()}
-
-		${activeRoom && activeRoom.tag && activeRoom.tag.tagId && activeRoom.tag.tagKey ? tagBottleSectionHtml() : ''}
-
-		<div class="settings-section">
-			<div class="settings-section-title">${t('settings.report', 'Report a problem')}</div>
-			<div class="settings-item-desc">${t('settings.report_desc', 'Report this room to the node owner. Only a fixed reason and the time are sent by default.')}</div>
-			<div class="admin-form-row" style="margin-top:10px">
-				<label class="admin-form-label" for="settings-report-reason">${t('report.reason', 'Reason')}</label>
-				<select id="settings-report-reason" class="language-select">
-					<option value="harassment">${t('report.harassment', 'Harassment')}</option>
-					<option value="advertising">${t('report.advertising', 'Advertising')}</option>
-					<option value="illegal">${t('report.illegal', 'Illegal content')}</option>
-					<option value="other">${t('report.other', 'Other')}</option>
-				</select>
-				<div></div>
-				<label class="settings-item-desc" style="display:flex;gap:8px;align-items:center">
-					<input type="checkbox" id="settings-report-attach">
-					${t('report.attach', 'Attach the exact text (optional, stored in clear text)')}
-				</label>
-				<label class="admin-form-label" for="settings-report-plain">${t('report.plain', 'Exact text')}</label>
-				<textarea id="settings-report-plain" class="bottle-field" maxlength="500" placeholder="${t('report.plain_placeholder', 'Only fill this if you want the owner to see the exact text.')}"></textarea>
-				<div></div>
-				<button type="button" id="settings-report" class="nfc-copy-btn admin-form-full ui-btn-neutral">${t('settings.report_btn', 'Report')}</button>
-			</div>
-		</div>
+		${isOwner ? '</div>' : ''}
+		<div class="brand-legal-bar settings-legal-footer" id="settings-legal-bar"></div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);
 	const soundCheckbox = $('#settings-sound', settingsContent);
 	const languageSelect = $('#settings-language', settingsContent);
@@ -337,9 +352,38 @@ function setupSettingsPanel() {
 
 	// Buyer admin panel: only rendered for the owner, and the server re-checks
 	// the owner secret on every request.
-	if (isOwner && activeRoom) {
-		bindAdminPanel(settingsContent, activeRoom.ownerSecret || '');
+	if (isOwner) {
+		bindAdminPanel(settingsContent, effectiveOwnerSecret);
+		const tabBtns = $$('[data-settings-tab]', settingsContent);
+		const activateTab = (target, focusBtn) => {
+			tabBtns.forEach(b => {
+				const active = b.dataset.settingsTab === target;
+				b.classList.toggle('active', active);
+				b.setAttribute('aria-selected', active ? 'true' : 'false');
+				b.setAttribute('tabindex', active ? '0' : '-1');
+				if (active && focusBtn) b.focus();
+			});
+			const genPane = $('#settings-pane-general', settingsContent);
+			const admPane = $('#settings-pane-admin', settingsContent);
+			if (genPane) genPane.hidden = target !== 'general';
+			if (admPane) admPane.hidden = target !== 'admin';
+		};
+		tabBtns.forEach((tabBtn, idx) => {
+			on(tabBtn, 'click', () => activateTab(tabBtn.dataset.settingsTab, false));
+			on(tabBtn, 'keydown', (e) => {
+				let nextIdx = -1;
+				if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabBtns.length;
+				else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabBtns.length) % tabBtns.length;
+				else if (e.key === 'Home') nextIdx = 0;
+				else if (e.key === 'End') nextIdx = tabBtns.length - 1;
+				if (nextIdx >= 0) {
+					e.preventDefault();
+					activateTab(tabBtns[nextIdx].dataset.settingsTab, true);
+				}
+			});
+		});
 	}
+	renderLegalBar($('#settings-legal-bar', settingsContent));
 
 	// Bottles need no room and no owner, so this is bound for everyone.
 	bindBottleSection(settingsContent);
@@ -348,6 +392,14 @@ function setupSettingsPanel() {
 	// Report button: available to everyone, including visitors. It sends only
 	// metadata, never message content.
 	const reportBtn = $('#settings-report', settingsContent);
+	// The exact-text option only exists when the node owner has allowed it.
+	const plainWrap = $('#settings-report-plain-wrap', settingsContent);
+	if (plainWrap) {
+		fetch('/api/status', { cache: 'no-store' })
+			.then(r => r.json())
+			.then(d => { if (d && d.allowPlainReports) plainWrap.hidden = false; })
+			.catch(() => { /* stays hidden */ });
+	}
 	if (reportBtn) {
 		on(reportBtn, 'click', async () => {
 			const rd = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
@@ -474,7 +526,7 @@ function setupSettingsPanel() {
 		// Refresh the settings panel to show updated translations
 		// 刷新设置面板以显示更新的翻译
 		setTimeout(() => {
-			setupSettingsPanel();
+			setupSettingsPanel(options);
 		}, 100);
 	});
 	
@@ -681,12 +733,21 @@ function isMobile() {
 
 // Open the settings panel
 // 打开设置面板
-function openSettingsPanel() {
+function openSettingsPanel(options = {}) {
 	const settingsSidebar = $id('settings-sidebar');
 	const sidebar = $id('sidebar');
 	const sidebarMask = $id('mobile-sidebar-mask');
+	const chatContainer = $id('chat-container');
+	const loginContainer = $id('login-container');
 	
 	if (!settingsSidebar || !sidebar) return;
+	if (chatContainer && chatContainer.style.display === 'none') {
+		settingsSidebar._openedFromLogin = true;
+		if (loginContainer) loginContainer.style.display = 'none';
+		chatContainer.style.display = '';
+	} else {
+		settingsSidebar._openedFromLogin = false;
+	}
 	
 	if (isMobile()) {
 		// Mobile: hide main sidebar and show settings sidebar with mask
@@ -707,7 +768,7 @@ function openSettingsPanel() {
 	}
 	
 	// Setup settings content
-	setupSettingsPanel();
+	setupSettingsPanel(options);
 }
 
 // Close the settings panel
@@ -718,8 +779,18 @@ function closeSettingsPanel() {
 
 	if (!settingsSidebar) return;
 
+	const restoreLoginIfNeeded = () => {
+		if (settingsSidebar._openedFromLogin && (typeof window.__ncHasRooms !== 'function' || !window.__ncHasRooms())) {
+			const chatContainer = $id('chat-container');
+			const loginContainer = $id('login-container');
+			if (chatContainer) chatContainer.style.display = 'none';
+			if (loginContainer) loginContainer.style.display = '';
+			settingsSidebar._openedFromLogin = false;
+		}
+	};
 	const animationEnded = () => {
 		settingsSidebar.style.display = 'none';
+		restoreLoginIfNeeded();
 		settingsSidebar.removeEventListener('transitionend', animationEnded);
 	};
 
@@ -734,6 +805,7 @@ function closeSettingsPanel() {
 		setTimeout(() => {
 			if (!settingsSidebar.classList.contains('mobile-open')) { // check if it wasn't reopened
 				settingsSidebar.style.display = 'none';
+				restoreLoginIfNeeded();
 			}
 		}, 350); // Slightly longer than CSS transition
 	} else {
@@ -744,6 +816,7 @@ function closeSettingsPanel() {
 		setTimeout(() => {
 			if (!settingsSidebar.classList.contains('open')) { // check if it wasn't reopened
 				settingsSidebar.style.display = 'none';
+				restoreLoginIfNeeded();
 			}
 		}, 350);
 	}
@@ -836,6 +909,9 @@ export function notifyMessage(roomName, msgType, text, sender) {
 	} else if (settings.sound) {
 		playSoundNotification()
 	}
+}
+if (typeof window !== 'undefined') {
+	window.__ncOpenAdminSettings = () => openSettingsPanel({ tab: 'admin' });
 }
 export {
 	openSettingsPanel,

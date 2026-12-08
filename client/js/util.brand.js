@@ -1,3 +1,6 @@
+import { t } from './util.i18n.js';
+import { showAlert } from './util.dialog.js';
+
 // White-label brand configuration.
 //
 // Everything the buyer sees that used to be hard-coded to the original author's
@@ -33,6 +36,18 @@ const NEUTRAL = {
 let current = Object.assign({}, NEUTRAL);
 let loaded = false;
 const listeners = [];
+
+// WCAG relative luminance of a #rgb / #rrggbb(aa) colour -> '#000' or '#fff' for text on top of it.
+export function readableOnAccent(hex) {
+	let h = String(hex || '').replace('#', '');
+	if (h.length === 3 || h.length === 4) h = h.split('').map((c) => c + c).join('');
+	const n = parseInt(h.slice(0, 6), 16);
+	if (!Number.isFinite(n) || h.length < 6) return '#fff';
+	const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+	const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+	// UI labels are bold and large: white is kept whenever it reaches 3:1, which keeps system blue white.
+	return (1.05 / (L + 0.05)) >= 3 ? '#fff' : '#000';
+}
 
 export function brand() {
 	return current;
@@ -141,6 +156,10 @@ export function applyBrandToDocument() {
 		// interface reads (focus rings, links, active states, flow buttons).
 		document.documentElement.style.setProperty('--brand-accent', accent);
 		document.documentElement.style.setProperty('--color-accent', accent);
+		document.documentElement.style.setProperty('--color-accent-hover', `color-mix(in srgb, ${accent} 86%, #000)`);
+		document.documentElement.style.setProperty('--color-accent-soft', `color-mix(in srgb, ${accent} 14%, transparent)`);
+		// Text on top of the accent (send button, own bubbles): black or white, whichever reads.
+		document.documentElement.style.setProperty('--color-on-accent', readableOnAccent(accent));
 	}
 
 	// Login heading.
@@ -156,6 +175,8 @@ export function applyBrandToDocument() {
 	for (const el of document.querySelectorAll('[data-brand="aboutBody"]')) {
 		el.textContent = brandValue('aboutBody', NEUTRAL.aboutBody);
 	}
+
+	renderLegalBar(document.getElementById('login-legal-bar'));
 }
 
 function setMeta(attr, key, content) {
@@ -171,6 +192,81 @@ function setMeta(attr, key, content) {
 // Replace {brand} placeholders in a translated string.
 export function withBrand(text) {
 	return String(text || '').replace(/\{brand\}/g, brandValue('name', NEUTRAL.name));
+}
+
+export function safeHttpUrl(raw) {
+	const s = String(raw || '').trim();
+	if (!s) return '';
+	try {
+		const u = new URL(s);
+		return (u.protocol === 'https:' || u.protocol === 'http:') ? u.toString() : '';
+	} catch (e) {
+		return '';
+	}
+}
+
+export function safeEmail(raw) {
+	const s = String(raw || '').trim();
+	return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : '';
+}
+
+export function openBuiltInLegalModal(kind) {
+	const name = brandValue('name', NEUTRAL.name);
+	const email = safeEmail(brandValue('contactEmail', ''));
+	const contact = email || t('legal.contact_fallback', 'the in-app Report button');
+	const isPrivacy = kind === 'privacy';
+	const title = isPrivacy
+		? t('legal.privacy_title', 'Privacy Notice')
+		: t('legal.terms_title', 'Terms & Acceptable Use');
+	const template = isPrivacy
+		? t('legal.privacy_body', '{brand} processes only encrypted ciphertext, room hashes, and transient connection metadata for rate limiting. Room names and passwords stay in the URL fragment (#) and never reach the server. Opt-in abuse reports may include attached text. Contact: {contact}.')
+		: t('legal.terms_body', '{brand} is independently operated by its node owner on their own infrastructure, not by the software template author. Messages are end-to-end encrypted. Do not use this service for illegal content, harassment, or spam. Contact: {contact}.');
+	const body = template.replace(/\{brand\}/g, name).replace(/\{contact\}/g, contact);
+	return showAlert(body, { title });
+}
+
+export function renderLegalBar(container) {
+	if (!container) return;
+	container.textContent = '';
+
+	const termsUrl = safeHttpUrl(brandValue('termsUrl', ''));
+	const privacyUrl = safeHttpUrl(brandValue('privacyUrl', ''));
+	const email = safeEmail(brandValue('contactEmail', ''));
+
+	const addSep = () => {
+		const sep = document.createElement('span');
+		sep.className = 'brand-legal-sep';
+		sep.textContent = ' · ';
+		container.appendChild(sep);
+	};
+
+	const makeItem = (label, href, onClick) => {
+		if (href) {
+			const a = document.createElement('a');
+			a.href = href;
+			a.target = '_blank';
+			a.rel = 'noopener noreferrer';
+			a.textContent = label;
+			return a;
+		}
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'brand-legal-btn';
+		btn.textContent = label;
+		btn.addEventListener('click', onClick);
+		return btn;
+	};
+
+	container.appendChild(makeItem(t('legal.terms', 'Terms'), termsUrl, () => openBuiltInLegalModal('terms')));
+	addSep();
+	container.appendChild(makeItem(t('legal.privacy', 'Privacy'), privacyUrl, () => openBuiltInLegalModal('privacy')));
+	if (email) {
+		addSep();
+		const mail = document.createElement('a');
+		mail.href = 'mailto:' + email;
+		mail.textContent = email;
+		container.appendChild(mail);
+	}
 }
 
 export const NEUTRAL_BRAND = NEUTRAL;

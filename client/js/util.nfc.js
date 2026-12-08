@@ -14,8 +14,9 @@
 
 import { t } from './util.i18n.js';
 import { showConfirm } from './util.dialog.js';
-import { isValidOwnerSecret, saveOwnerSecret } from './util.roomkeys.js';
+import { isValidOwnerSecret, saveOwnerSecret, getOwnerSecret } from './util.roomkeys.js';
 import { getMasterSeed } from './util.seed.js';
+import { ensureOwnerFlowGroup } from './util.flow.js';
 import {
 	parseTagHash, buildTagLink, fetchTagInfo, localDayIndex,
 	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom, deriveTagKey,
@@ -38,6 +39,14 @@ const URI_PREFIXES = [
 
 let stylesInjected = false;
 let deniedListenerBound = false;
+
+// Shared claim state. At boot, applyNfcHash() (redeeming a #claim= token) and
+// maybePromptClaim() (polling /api/status) used to run concurrently with no
+// ordering. The status poll could still see claimed=false mid-redemption and
+// open a second claim dialog. This flag is the single source of truth so the
+// prompt backs off while a claim is in flight.
+let claimInProgress = false;
+export function isClaimInProgress() { return claimInProgress; }
 
 export function injectStyles() {
 	if (stylesInjected) return;
@@ -75,7 +84,7 @@ export function injectStyles() {
 		.nfc-warn { color: #b3261e; }
 		.nfc-banner {
 			position: fixed; top: calc(76px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-			z-index: 99999; background: var(--color-label, #111827); color: #fff;
+			z-index: 99999; background: var(--sys-banner, #1c1c1e); color: #fff;
 			padding: 10px 18px; border-radius: 999px; font-size: 13px;
 			box-shadow: var(--shadow-floating, 0 24px 64px -20px rgba(16,24,40,.32));
 			animation: nfcIn .22s ease-out;
@@ -229,7 +238,7 @@ function fillField(id, value) {
 	if (!el) return;
 	el.value = value;
 	el.readOnly = true;
-	el.style.background = '#f5f5f5';
+	el.style.background = 'var(--sys-field-hover, #f5f5f5)';
 	el.style.color = '';
 }
 
@@ -279,7 +288,23 @@ export async function applyNfcHash() {
 	const claim = readClaimToken();
 	if (claim) {
 		stripHash();
-		return applyClaimToken(claim);
+		claimInProgress = true;
+		try {
+			return await applyClaimToken(claim);
+		} finally {
+			claimInProgress = false;
+		}
+	}
+
+	// Standalone owner link: make this device the owner, then stop. No room is
+	// joined, so the secret is not tied to any sticker or room key.
+	const ownerLink = readOwnerLinkSecret();
+	if (ownerLink) {
+		saveOwnerSecret(ownerLink);
+		stripHash();
+		showBanner(t('restore.link_opened', 'This device is now the owner. Open Settings to administer the node.'));
+		window.dispatchEvent(new CustomEvent('nodecrypt:claimed', { detail: { ok: true } }));
+		return true;
 	}
 
 	// Stable tag link: the preferred shape.
@@ -420,23 +445,72 @@ async function joinFromTag(tagData) {
 // buyer out. It is only shown when the page has no room/tag fragment, so real
 // visitors tapping a tag never see it.
 export async function maybePromptClaim() {
+	// Never open a prompt while a claim token is being redeemed.
+	if (claimInProgress) return;
 	if (window.location.hash) return;
+	let data;
 	try {
 		const res = await fetch('/api/status', { cache: 'no-store' });
-		const data = await res.json();
-		if (!data || data.claimed !== false || document.getElementById('claim-panel')) return;
+		data = await res.json();
 	} catch (e) {
 		return;
 	}
+	// The status request may resolve out of order with the claim POST. Re-check
+	// after the await so a late claimed=false cannot pop a stale dialog.
+	if (claimInProgress) return;
+	if (!data || document.getElementById('claim-panel')) return;
+	if (data.claimed === true) {
+		try {
+			if (isValidOwnerSecret(getOwnerSecret()) && localStorage.getItem('nfc_wizard_dismissed') !== '1') {
+				showPostClaimWizard();
+			}
+		} catch (e) {}
+		return;
+	}
+	if (data.claimed !== false || data.claimMode === 'open') return;
 
+	const overlay = document.createElement('div');
+	overlay.id = 'claim-panel';
+	overlay.className = 'app-dialog-overlay';
+	overlay.style.zIndex = '2147482999';
 	const panel = document.createElement('div');
-	panel.id = 'claim-panel';
 	panel.className = 'app-dialog';
-	panel.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147482999;'
-		+ 'width:min(420px,calc(100vw - 32px));box-sizing:border-box';
+	panel.setAttribute('role', 'dialog');
+	panel.setAttribute('aria-modal', 'true');
+	panel.setAttribute('aria-labelledby', 'claim-panel-title');
+	panel.style.cssText = 'width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:var(--color-surface,#ffffff);padding:20px;border-radius:16px;';
+	const head = document.createElement('div');
+	head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;';
 	const title = document.createElement('h2');
+	title.id = 'claim-panel-title';
 	title.textContent = t('claim.panel_title', 'Claim this node');
-	title.style.cssText = 'margin:0 0 8px;font-size:18px;letter-spacing:-.02em';
+	title.style.cssText = 'margin:0;font-size:18px;letter-spacing:-.02em';
+	const closeBtn = document.createElement('button');
+	closeBtn.type = 'button';
+	closeBtn.textContent = '×';
+	closeBtn.setAttribute('aria-label', t('action.close', 'Close'));
+	closeBtn.style.cssText = 'border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;color:inherit;opacity:.65;padding:2px 6px';
+	const lastFocused = document.activeElement;
+	const closeOverlay = () => {
+		overlay.remove();
+		document.removeEventListener('keydown', onKey);
+		if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
+	};
+	const onKey = (e) => {
+		if (e.key === 'Escape') { closeOverlay(); return; }
+		if (e.key === 'Tab') {
+			const focusables = [closeBtn, input, button];
+			const idx = focusables.indexOf(document.activeElement);
+			if (idx === -1) { e.preventDefault(); input.focus(); return; }
+			e.preventDefault();
+			const next = e.shiftKey ? (idx - 1 + focusables.length) % focusables.length : (idx + 1) % focusables.length;
+			focusables[next].focus();
+		}
+	};
+	closeBtn.onclick = closeOverlay;
+	overlay.addEventListener('click', (e) => { if (e.target === overlay) closeOverlay(); });
+	document.addEventListener('keydown', onKey);
+	head.append(title, closeBtn);
 	const desc = document.createElement('p');
 	desc.className = 'app-dialog-message';
 	desc.textContent = t('claim.panel_desc', 'Paste the claim token printed by deploy.cmd, or the CLAIM_TOKEN you set in Cloudflare.');
@@ -450,7 +524,7 @@ export async function maybePromptClaim() {
 	button.textContent = t('claim.panel_button', 'Claim node');
 	button.onclick = () => {
 		const token = input.value.trim();
-		if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
+		if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
 			button.textContent = t('nfc.link_invalid', 'This claim token is not valid.');
 			return;
 		}
@@ -459,10 +533,57 @@ export async function maybePromptClaim() {
 	};
 	const hint = document.createElement('p');
 	hint.className = 'app-dialog-message';
-	hint.textContent = t('claim.panel_hint', 'Nobody else can claim this node until you do.');
 	hint.style.cssText = 'margin-top:12px;font-size:12px';
-	panel.append(title, desc, input, button, hint);
-	document.body.appendChild(panel);
+	hint.textContent = t('claim.panel_hint', 'Nobody else can claim this node until you do.');
+	panel.append(head, desc, input, button, hint);
+	overlay.appendChild(panel);
+	document.body.appendChild(overlay);
+	overlay.classList.add('show');
+	if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => overlay.classList.add('show'));
+	input.focus();
+}
+
+
+function showPostClaimWizard() {
+	if (typeof document === 'undefined' || document.getElementById('claim-panel')) return;
+	const form = document.getElementById('login-form');
+	if (!form || !form.parentNode) return;
+	injectStyles();
+	const panel = document.createElement('div');
+	panel.id = 'claim-panel';
+	panel.className = 'app-dialog';
+	panel.style.cssText = 'margin:14px auto 16px;padding:16px;text-align:left;width:100%;box-sizing:border-box;';
+	const head = document.createElement('div');
+	head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px';
+	const title = document.createElement('h2');
+	title.textContent = t('claim.open_admin', 'Set up your node & NFC tags');
+	title.style.cssText = 'margin:0;font-size:16px;letter-spacing:-.01em';
+	const closeBtn = document.createElement('button');
+	closeBtn.type = 'button';
+	closeBtn.textContent = '×';
+	closeBtn.setAttribute('aria-label', t('action.close', 'Close'));
+	closeBtn.style.cssText = 'border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:inherit;opacity:.6;padding:2px 6px';
+	closeBtn.onclick = () => {
+		try { localStorage.setItem('nfc_wizard_dismissed', '1'); } catch (e) {}
+		panel.remove();
+	};
+	head.append(title, closeBtn);
+	const desc = document.createElement('p');
+	desc.className = 'settings-item-desc';
+	desc.style.margin = '0 0 12px';
+	desc.textContent = t('claim.wizard_hint', 'Customize your brand, download your owner backup, and create your first NFC tag — no room required.');
+	const btn = document.createElement('button');
+	btn.type = 'button';
+	btn.className = 'nfc-copy-btn ui-btn-primary';
+	btn.style.width = '100%';
+	btn.textContent = t('claim.open_admin', 'Set up your node & NFC tags');
+	btn.onclick = () => {
+		if (typeof window.__ncOpenAdminSettings === 'function') {
+			window.__ncOpenAdminSettings();
+		}
+	};
+	panel.append(head, desc, btn);
+	form.parentNode.insertBefore(panel, form);
 }
 
 function readClaimToken() {
@@ -471,7 +592,26 @@ function readClaimToken() {
 	try {
 		const params = new URLSearchParams(hash.slice(1));
 		const v = (params.get('claim') || '').trim();
-		return /^[A-Za-z0-9_-]{16,64}$/.test(v) ? v : null;
+		return /^[A-Za-z0-9_-]{20,64}$/.test(v) ? v : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+// A pure owner link (#owner=<secret>, no room/tag) makes this device the node
+// owner without joining any room. This is the "owner link" the manual mentions
+// for handing administration to another device. It carries the same credential
+// the owner panel copies, so it must be treated as a secret.
+function readOwnerLinkSecret() {
+	const hash = window.location.hash;
+	if (!hash || hash.length < 2) return null;
+	try {
+		const params = new URLSearchParams(hash.slice(1));
+		// Only a standalone owner link qualifies; tag/room links carrying an
+		// owner= field are handled by their own paths.
+		if (params.has('t') || params.has('room') || params.has('claim')) return null;
+		const v = (params.get('owner') || '').trim();
+		return isValidOwnerSecret(v) ? v : null;
 	} catch (e) {
 		return null;
 	}
@@ -495,16 +635,25 @@ async function applyClaimToken(token) {
 		// The server redeems the token and returns a fresh random owner secret.
 		// The token itself is never used as a credential again.
 		saveOwnerSecret(data.ownerSecret);
-		if (banner) banner.textContent = t('claim.done', 'This node is now yours. Create your first room to finish.');
+		if (banner) banner.textContent = t('claim.done', 'This node is now yours. Set up your brand, backup, and NFC tags below.');
+		showPostClaimWizard();
 		window.dispatchEvent(new CustomEvent('nodecrypt:claimed', { detail: { ok: true } }));
 		return true;
 	} catch (e) {
 		const code = String(e && e.message || '');
 		const text = code === 'already_claimed'
 			? t('claim.already', 'This node is already claimed.')
-			: code === 'claim_token_required'
-				? t('claim.no_token', 'This node has no claim token configured.')
-				: t('claim.failed', 'Could not claim this node.');
+			: code === 'claim_token_used'
+				? t('claim.used', 'This claim token has already been used.')
+				: code === 'bad_claim_token'
+					? t('claim.bad_token', 'Incorrect claim token.')
+					: code === 'claim_token_required'
+						? t('claim.no_token', 'This node has no claim token configured.')
+						: code === 'claim_token_weak'
+							? t('claim.panel_weak', 'The CLAIM_TOKEN set on this node is too short or too simple, so it cannot be used. In the Cloudflare dashboard change it to at least 20 random letters and digits, then reload this page.')
+							: code === 'too_many_attempts'
+								? t('claim.too_many', 'Too many wrong attempts. Wait ten minutes and try again.')
+								: t('claim.failed', 'Could not claim this node.');
 		if (banner) banner.textContent = text;
 		return false;
 	}
@@ -598,6 +747,14 @@ export function nfcSettingsSectionHtml() {
 			<div id="settings-nfc-qrbox" class="nfc-qr" hidden></div>
 		</div>
 		<div class="settings-section">
+			<div class="settings-section-title">${t('restore.link_title', 'Owner link')}</div>
+			<div class="settings-item-desc">${t('restore.link_desc', 'Open this link on another device to make it the owner. Keep it private.')}</div>
+			<div class="nfc-row">
+				<button type="button" id="settings-owner-link" class="nfc-copy-btn">${t('restore.link_create', 'Create one-time owner link')}</button>
+			</div>
+			<div id="settings-owner-link-box" class="nfc-preview" hidden></div>
+		</div>
+		<div class="settings-section">
 			<div class="settings-section-title">${t('nfc.owner_cred_title', 'Owner credential')}</div>
 			<div class="settings-item-desc nfc-warn">${t('nfc.owner_warn', 'Anyone with this credential can administer this node forever. Never write it to a tag or send it to a group.')}</div>
 			<div class="nfc-row">
@@ -620,7 +777,8 @@ export async function bindNfcSettings(root) {
 	if (!btn || !preview) return;
 
 	const rd = typeof window.__ncGetActiveRoom === 'function' ? window.__ncGetActiveRoom() : null;
-	if (!rd || !rd.roomName) {
+	const ownerSec = (rd && rd.ownerSecret) || ((!rd || !rd.roomName) ? getOwnerSecret() : '') || '';
+	if ((!rd || !rd.roomName) && !isValidOwnerSecret(ownerSec)) {
 		btn.disabled = true;
 		if (ownerBtn) ownerBtn.disabled = true;
 		if (writeBtn) writeBtn.disabled = true;
@@ -647,28 +805,73 @@ export async function bindNfcSettings(root) {
 	// The owner credential is independent of the currently open room and is
 	// deliberately NOT appended to the sticker link any more.
 	if (ownerBtn) {
-		if (rd.ownerSecret) {
-			ownerBtn.onclick = () => copy(rd.ownerSecret, ownerBtn);
+		if (ownerSec) {
+			ownerBtn.onclick = () => copy(ownerSec, ownerBtn);
 		} else {
 			ownerBtn.disabled = true;
 			ownerBtn.title = t('nfc.owner_need_link', 'Open your owner link to administer this node.');
 		}
 	}
 
+	// One-time owner link: reveal a standalone #owner= link exactly once. It is
+	// never persisted in the DOM after the user hides it, so a screenshot or a
+	// shoulder-surfer cannot pick it up later.
+	const ownerLinkBtn = root ? root.querySelector('#settings-owner-link') : null;
+	const ownerLinkBox = root ? root.querySelector('#settings-owner-link-box') : null;
+	if (ownerLinkBtn && ownerLinkBox) {
+		if (!ownerSec) {
+			ownerLinkBtn.disabled = true;
+		} else {
+			ownerLinkBtn.onclick = () => {
+				const link = window.location.origin + window.location.pathname + '#owner=' + encodeURIComponent(ownerSec);
+				const hint = document.createElement('div');
+				hint.className = 'settings-item-desc';
+				hint.textContent = t('restore.link_hint', 'Shown once. Copy it now and store it safely.');
+				const row = document.createElement('div');
+				row.className = 'nfc-row';
+				const input = document.createElement('input');
+				input.type = 'text';
+				input.readOnly = true;
+				input.className = 'ui-field';
+				input.value = link;
+				input.style.cssText = 'width:100%;box-sizing:border-box';
+				const copyBtn = document.createElement('button');
+				copyBtn.type = 'button';
+				copyBtn.className = 'nfc-copy-btn';
+				copyBtn.textContent = t('nfc.copy', 'Copy');
+				copyBtn.onclick = () => copy(link, copyBtn);
+				row.append(input, copyBtn);
+				const hide = document.createElement('button');
+				hide.type = 'button';
+				hide.className = 'ui-btn-neutral';
+				hide.textContent = t('restore.link_done', 'Done, hide link');
+				hide.onclick = () => { ownerLinkBox.textContent = ''; ownerLinkBox.hidden = true; };
+				ownerLinkBox.textContent = '';
+				ownerLinkBox.appendChild(hint);
+				ownerLinkBox.appendChild(row);
+				ownerLinkBox.appendChild(hide);
+				ownerLinkBox.hidden = false;
+				input.focus();
+				input.select();
+			};
+		}
+	}
+
 	// A room opened from a tag carries the key in this tab. Otherwise an owner
 	// can rebuild every sticker link from the master seed + the tag registry.
 	const tags = [];
-	if (rd.tag && rd.tag.tagId && rd.tag.tagKey) {
+	if (rd && rd.tag && rd.tag.tagId && rd.tag.tagKey) {
 		tags.push({ id: rd.tag.tagId, key: rd.tag.tagKey, version: rd.tag.version || 1, label: rd.tag.tagId });
-	} else if (rd.ownerSecret) {
+	} else if (ownerSec) {
 		try {
 			const res = await fetch('/api/admin/state', {
-				headers: { 'x-owner-secret': rd.ownerSecret },
+				headers: { 'x-owner-secret': ownerSec },
 				cache: 'no-store'
 			});
 			const data = await res.json();
 			const seed = getMasterSeed();
 			if (res.ok && data && data.ok === true && Array.isArray(data.tags) && seed) {
+				await ensureOwnerFlowGroup(seed);
 				for (const tg of data.tags) {
 					try {
 						tags.push({

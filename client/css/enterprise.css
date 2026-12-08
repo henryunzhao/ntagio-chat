@@ -258,3 +258,85 @@
 	width: 100%;
 	margin-top: 8px;
 }
+
+/* ============================================================
+   Compliance legal bar & Settings tabs & Tag field labels
+   ============================================================ */
+.brand-legal-bar {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 4px 2px;
+	margin-top: 10px;
+	font-size: 12px;
+	color: var(--muted-label, #64748b);
+}
+.brand-legal-bar a,
+.brand-legal-bar .brand-legal-btn {
+	color: inherit;
+	background: transparent;
+	border: 0;
+	padding: 2px 4px;
+	font: inherit;
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.brand-legal-bar a:hover,
+.brand-legal-bar .brand-legal-btn:hover {
+	color: var(--color-accent, #4f46e5);
+}
+.brand-legal-sep { opacity: .6; }
+
+.settings-tabs {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px;
+	margin: 4px 0 6px;
+	padding: 4px;
+	border-radius: var(--radius-control, 11px);
+	background: var(--field-bg, #f1f5f9);
+	border: 1px solid var(--field-border, #dfe3ee);
+}
+.settings-tab-btn {
+	border: 0;
+	border-radius: 8px;
+	padding: 8px 10px;
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	background: transparent;
+	color: var(--color-label-secondary, #475467);
+	cursor: pointer;
+	transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.settings-tab-btn.active {
+	background: var(--color-surface, #fff);
+	color: var(--color-label, #101828);
+	box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
+}
+.settings-pane[hidden] { display: none; }
+
+.admin-tag-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	margin-top: 10px;
+}
+.admin-tag-field-full { grid-column: 1 / -1; }
+.admin-tag-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.admin-tag-field label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted-label, #64748b);
+}
+.settings-legal-footer {
+	margin-top: 16px;
+	padding-bottom: 8px;
+}

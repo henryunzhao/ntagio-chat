@@ -39,11 +39,11 @@ env:
   # renaming a permanent input would break every future run.
   BASE_TAG: v1.0
   BASE_ASSET: portable-base-v1.0.zip
-  # Product asset: neutral name, no vendor prefix.
-  RELEASE_TAG: v4.3.1
-  ASSET: portable-win.zip
-  # Source kit for this release, uploaded next to the product asset.
-  SOURCE_ASSET: portable-source.zip
+  # Product and source assets are derived from package.json in the Guard step:
+  #   ASSET        = nfc-tap-chat-v<VERSION>.zip
+  #   SOURCE_ASSET = one-tap-chat-v<VERSION>.zip
+  # Version comes from package.json, so filenames can never drift from the
+  # shipped tag. BASE_ASSET above is the only permanent, fixed filename.
 
 jobs:
   rebuild:
@@ -61,11 +61,23 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Guard - permanent base asset must exist
+      - name: Guard - version consistency and permanent base asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
+          # Single source of truth: the version in package.json.
+          VERSION=$(node -p "require('./package.json').version")
+          RELEASE_TAG="v$VERSION"
+          ASSET="nfc-tap-chat-${RELEASE_TAG}.zip"
+          SOURCE_ASSET="one-tap-chat-${RELEASE_TAG}.zip"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          echo "SOURCE_ASSET=$SOURCE_ASSET" >> "$GITHUB_ENV"
+          # CHANGELOG must open with the same version, or the tag and the
+          # documented release disagree.
+          head -5 CHANGELOG.md | grep -Eq "^## ${VERSION//./\\.}( |$)" \
+            || { echo "CHANGELOG top section must be $VERSION (from package.json)."; exit 1; }
           test "$BASE_ASSET" != "$ASSET" || { echo "BASE_ASSET must differ from ASSET"; exit 1; }
           test "$BASE_TAG" != "$RELEASE_TAG" || { echo "BASE_TAG must differ from RELEASE_TAG"; exit 1; }
           gh release view "$BASE_TAG" --json assets --jq '.assets[].name' \
@@ -85,11 +97,6 @@ jobs:
           mkdir -p base
           gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
           unzip -q "base/$BASE_ASSET" -d base/unpacked
-          # Legacy bases carried an old top-level folder name. Normalize it
-          # here so the shipped product always uses the neutral "portable" name.
-          if [ -d base/unpacked/ntagio-portable ] && [ ! -d base/unpacked/portable ]; then
-            mv base/unpacked/ntagio-portable base/unpacked/portable
-          fi
           test -d base/unpacked/portable
 
       - name: Swap in current dist, worker, wrangler.toml and deploy.cmd
@@ -98,6 +105,8 @@ jobs:
           rm -rf base/unpacked/portable/dist base/unpacked/portable/worker
           cp -r dist base/unpacked/portable/dist
           cp -r worker base/unpacked/portable/worker
+          mkdir -p base/unpacked/portable/client/js
+          cp client/js/util.aead.js base/unpacked/portable/client/js/util.aead.js
           cp wrangler.toml base/unpacked/portable/wrangler.toml
           # deploy.cmd comes from the repo so its wording and its
           # "use the prebuilt dist" step always match this release
@@ -106,6 +115,8 @@ jobs:
           diff -qr worker base/unpacked/portable/worker
           diff -q wrangler.toml base/unpacked/portable/wrangler.toml
           diff -q deploy.cmd base/unpacked/portable/deploy.cmd
+          test -f base/unpacked/portable/client/js/util.aead.js
+          (cd base/unpacked/portable && npx --yes wrangler deploy --dry-run)
 
       - name: Verify fixed code before packing
         run: |

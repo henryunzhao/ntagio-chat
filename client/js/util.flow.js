@@ -11,17 +11,18 @@
 // these features.
 //
 // Entry-path fix: applyNfcHash() strips the fragment as soon as it has read
-// it. util.tags.cacheFlowContext() therefore stores t= and g= in localStorage
-// BEFORE that happens, and currentTag()/currentFlowGroup() read that cache.
-// Without it the first poll (2.5s later) sees an empty hash and no group key,
-// so a visitor tapping a sticker could neither send nor receive a bottle.
+// it. util.tags.cacheFlowContext() therefore stores t= and g= in per-tab
+// sessionStorage (localStorage fallback) BEFORE that happens, and
+// currentTag()/currentFlowGroup() read that cache. Without it the first poll
+// (2.5s later) sees an empty hash and no group key, so a visitor tapping a
+// sticker could neither send nor receive a bottle. Per-tab storage also stops
+// two open tag links from crossing contexts.
 
 import { t } from './util.i18n.js';
 import { sealBottleText, openBottleText } from './util.tagbottle.js';
 import {
-	deriveTagKey, currentFlowGroup, currentFlowTag, FLOW_GROUP_LS
+	deriveTagKey, currentFlowGroup, currentFlowTag, setFlowGroup
 } from './util.tags.js';
-import { getMasterSeed } from './util.seed.js';
 
 const DEVICE_KEY = 'chat.flow.device.v1';
 const SEEN_KEY = 'chat.flow.seen.v1';
@@ -31,6 +32,7 @@ const MAX_ROUND = 3;
 let mounted = false;
 let composer = null;
 let replyTarget = '';
+let replyTid = '';
 let timer = null;
 
 function randToken() {
@@ -78,21 +80,24 @@ function markSeen(id) {
 export async function ensureFlowGroup() {
 	const existing = currentFlowGroup();
 	if (existing) {
-		try { localStorage.setItem(FLOW_GROUP_LS, existing); } catch (e) {}
+		setFlowGroup(existing);
 		return existing;
 	}
-	const seed = getMasterSeed();
+	return '';
+}
+
+export async function ensureOwnerFlowGroup(seed) {
 	if (!seed) return '';
 	try {
 		const g = await deriveTagKey(seed, 'flow-group', 1);
-		localStorage.setItem(FLOW_GROUP_LS, g);
+		setFlowGroup(g);
 		return g;
 	} catch (e) {
 		return '';
 	}
 }
 
-async function throwBottle(text, to, round) {
+async function throwBottle(text, to, round, tid) {
 	const tag = currentFlowTag();
 	const g = await ensureFlowGroup();
 	if (!tag) return { ok: false, error: 'bad_tag' };
@@ -101,7 +106,7 @@ async function throwBottle(text, to, round) {
 	const res = await fetch('/api/flow', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ from: tag, to: to || '', c, dh: deviceHash(), r: round || 1 })
+		body: JSON.stringify({ from: tag, to: to || '', tid: tid || '', c, dh: deviceHash(), r: round || 1 })
 	});
 	try { return await res.json(); } catch (e) { return { ok: false, error: 'bad_response' }; }
 }
@@ -120,7 +125,7 @@ async function fetchBottles() {
 		// isolation we want: nothing to report, nothing to log.
 		const plain = await openBottleText(g, b.c);
 		if (!plain) continue;
-		out.push({ id: b.id, text: plain.t, round: Number(b.r) || 1, from: b.from || '' });
+		out.push({ id: b.id, tid: b.tid || b.id, text: plain.t, round: Number(b.r) || 1, from: b.from || '' });
 	}
 	return out;
 }
@@ -133,7 +138,7 @@ function errorLine(code) {
 	return t('flow.failed', 'Could not throw that bottle. Check the connection.');
 }
 
-function bubble(text, bodyText, replyFrom, round) {
+function bubble(text, bodyText, replyFrom, round, tid) {
 	const area = document.getElementById('chat-area');
 	if (!area) return;
 	const div = document.createElement('div');
@@ -153,16 +158,17 @@ function bubble(text, bodyText, replyFrom, round) {
 		act.type = 'button';
 		act.className = 'nfc-copy-btn flow-reply-btn';
 		act.textContent = t('flow.reply', 'Write back');
-		act.addEventListener('click', () => openComposer(replyFrom, round + 1));
+		act.addEventListener('click', () => openComposer(replyFrom, round + 1, tid || ''));
 		div.appendChild(act);
 	}
 	area.appendChild(div);
 	area.scrollTop = area.scrollHeight;
 }
 
-function openComposer(to, round) {
+function openComposer(to, round, tid) {
 	if (!composer) return;
 	replyTarget = to || '';
+	replyTid = tid || '';
 	composer.dataset.round = String(round || 1);
 	composer.hidden = false;
 	const input = composer.querySelector('.flow-input');
@@ -179,6 +185,7 @@ function closeComposer() {
 	if (!composer) return;
 	composer.hidden = true;
 	replyTarget = '';
+	replyTid = '';
 }
 
 async function send() {
@@ -188,30 +195,38 @@ async function send() {
 	const text = input ? input.value.trim() : '';
 	if (!text) return;
 	btn.disabled = true;
-	const round = Number(composer.dataset.round || 1);
-	const res = await throwBottle(text, replyTarget, round);
-	btn.disabled = false;
-	if (res && res.ok) {
-		closeComposer();
-		bubble(t('flow.sent', 'Thrown. It lands at another table.'), '', '', 1);
-	} else {
-		bubble(errorLine(res && res.error), '', '', 1);
+	try {
+		const round = Number(composer.dataset.round || 1);
+		const res = await throwBottle(text, replyTarget, round, replyTid);
+		if (res && res.ok) {
+			closeComposer();
+			bubble(t('flow.sent', 'Thrown. It lands at another table.'), '', '', 1);
+		} else {
+			bubble(errorLine(res && res.error), '', '', 1);
+		}
+	} catch (e) {
+		bubble(errorLine('network'), '', '', 1);
+	} finally {
+		btn.disabled = false;
 	}
 }
 
 async function poll() {
 	if (document.hidden) return;
-	const list = await fetchBottles();
-	if (!list.length) return;
-	const known = seen();
-	for (const b of list) {
-		if (known.indexOf(b.id) !== -1) continue;
-		markSeen(b.id);
-		const head = b.round > 1
-			? t('flow.reply_back', 'Someone wrote back:')
-			: t('flow.arrived', 'A bottle drifted over from another table:');
-		bubble(head, b.text, b.from, b.round);
-	}
+	if (!currentFlowTag() || !currentFlowGroup()) return;
+	try {
+		const list = await fetchBottles();
+		if (!list.length) return;
+		const known = seen();
+		for (const b of list) {
+			if (known.indexOf(b.id) !== -1) continue;
+			markSeen(b.id);
+			const head = b.round > 1
+				? t('flow.reply_back', 'Someone wrote back:')
+				: t('flow.arrived', 'A bottle drifted over from another table:');
+			bubble(head, b.text, b.from, b.round, b.tid);
+		}
+	} catch (e) { /* network hiccup: retry on next interval */ }
 }
 
 function buildComposer() {
@@ -220,7 +235,7 @@ function buildComposer() {
 	wrap.hidden = true;
 	const input = document.createElement('textarea');
 	input.className = 'flow-input';
-	input.maxLength = 500;
+	input.maxLength = 300;
 	input.rows = 2;
 	wrap.appendChild(input);
 	const actions = document.createElement('div');
@@ -254,6 +269,7 @@ function buildButton() {
 
 function mountOnce() {
 	if (mounted) return true;
+	if (!currentFlowTag() || !currentFlowGroup()) return false;
 	const area = document.querySelector('.chat-input-area');
 	if (!area) return false;
 	composer = buildComposer();

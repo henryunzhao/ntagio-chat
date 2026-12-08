@@ -18,16 +18,24 @@ control.
 2. Sign in to Cloudflare and to GitHub when asked, and click **Authorize**.
    (Both accounts are free. GitHub only keeps your copy of the code, which
    Cloudflare builds from.)
-3. On the setup screen, leave every field as it is and click **Deploy**.
-4. Open the **claim link** that the deployer prints (also saved as
-   `claim-link.txt`). This makes the node yours and closes the window in which
-   a stranger could claim it first.
-5. Create your first room, then open **Settings → Node administration** to set
+3. **Generate a one-time `CLAIM_TOKEN` first.** The guided setup page has a
+   local browser generator — click it, copy the token, and paste it into the
+   `CLAIM_TOKEN` variable when Cloudflare asks for configuration. Do not skip
+   this: without it a stranger could claim your node before you do.
+4. Click **Deploy**. Open your new `workers.dev` site, paste the same
+   `CLAIM_TOKEN` into the **Claim this node** panel and submit. This makes the
+   node yours and closes the claim window for good.
+5. Download the **encrypted owner backup** from **Settings → Node
+   administration → Owner backup** and store the file away from this device.
+   The claim token is redeemed once; the backup is the only way back on a new
+   phone.
+6. Create your first room, then open **Settings → Node administration** to set
    your own name, colour and contact details.
-6. In the same panel, create an NFC tag and write the link it gives you onto the
+7. In the same panel, create an NFC tag and write the link it gives you onto the
    tag — once. The link never has to be rewritten.
 
-You do not need to change any settings, add variables or run any commands.
+On Windows you can skip the browser steps: the portable deployer generates the
+token, prints a claim link, and opens it for you once.
 
 Brand-new Cloudflare account? Cloudflare asks you to pick a free `workers.dev`
 name once. Pick anything, then continue.
@@ -70,7 +78,7 @@ skewed clocks still agree on which room is "today".
   after 7 days.
 - **Closed by default:** a freshly deployed node cannot be claimed without the
   one-time claim token, and after that only the owner can create rooms.
-- **Limits:** 20 connections per address, 300 per node, 100 active rooms.
+- **Limits:** 60 connections per address, 300 per node, 100 active rooms.
 
 The room password is a key-derivation factor and travels only in the URL
 fragment (after `#`), so it is never sent to the server. The server sees
@@ -154,8 +162,9 @@ Owners get a panel in **Settings → Node administration**:
 - **Security** — the node's key fingerprint, a "trust this node again" control
   after a legitimate redeploy, and an emergency shut-off that
   disconnects everyone and refuses new connections.
-- **Abuse reports** — metadata only: room hash, time, coarse caller hash. Never
-  message content, which the node cannot read.
+- **Abuse reports** — metadata by default (room hash, time, coarse caller hash),
+  and nothing else. The owner can switch on "Let reporters attach the exact text"
+(off by default); only then may a reporter choose to attach it.
 
 Policy templates to adapt (do not ship them unchanged) live in
 [`docs/ACCEPTABLE-USE.md`](docs/ACCEPTABLE-USE.md) and
@@ -167,7 +176,7 @@ Policy templates to adapt (do not ship them unchanged) live in
 npm test
 ```
 
-Three suites run with plain Node, no test framework:
+Fourteen suites run with plain Node, no test framework:
 
 - `test/aead.test.mjs` — RFC 8439 vectors, tamper rejection, and 200 random
   round-trips cross-checked against Node's native `chacha20-poly1305`.
@@ -184,7 +193,7 @@ Three suites run with plain Node, no test framework:
 - `test/nfc-ui.test.mjs` — the settings panel shows only a versioned sticker
   link, the owner credential stays separate, and owners can rebuild every link.
 
-120 assertions, no test framework.
+173+ assertions, no test framework.
 
 ## Credits and license
 

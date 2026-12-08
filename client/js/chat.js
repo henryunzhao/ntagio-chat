@@ -9,6 +9,7 @@ import {
 } from './room.js';
 import {
 	escapeHTML,
+	safeImageSrc,
 	textToHTML
 } from './util.string.js';
 import {
@@ -46,6 +47,8 @@ export function renderChatArea() {
 
 // Add a message to the chat area
 // 添加消息到聊天区域
+
+
 export function addMsg(text, isHistory = false, msgType = 'text', timestamp = null) {
 	let ts = isHistory ? timestamp : (timestamp || Date.now());
 	if (!ts) return;
@@ -66,8 +69,8 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 			// New multi-image format: {text: "", images: ["data:image...", "data:image..."]}
 			const messageText = text.text ? textToHTML(text.text) : '';
 			const imageElements = text.images.map(imgData => {
-				const safeImgSrc = escapeHTML(imgData).replace(/javascript:/gi, '');
-				return `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				const safeImgSrc = safeImageSrc(imgData);
+				return safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`;
 			}).join('');
 					if (messageText && imageElements) {
 				// Mixed content: text + images
@@ -84,23 +87,23 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 			}
 		} else if (typeof text === 'object' && text.image) {
 			// Legacy single image format: {text: "", image: "data:image..."}
-			const safeImgSrc = escapeHTML(text.image).replace(/javascript:/gi, '');
+			const safeImgSrc = safeImageSrc(text.image);
 			const messageText = text.text ? textToHTML(text.text) : '';
 			
 			if (messageText) {
 				// Mixed content: text + image
 				contentHtml = `<div class="mixed-content">
 					<div class="message-text">${messageText}</div>
-					<img src="${safeImgSrc}" alt="image" class="bubble-img">
+					${safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`}
 				</div>`;
 			} else {
 				// Image only
-				contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				contentHtml = (safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`);
 			}
 		} else {
 			// Legacy format: plain image data URL
-			const safeImgSrc = escapeHTML(text).replace(/javascript:/gi, '');
-			contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+			const safeImgSrc = safeImageSrc(text);
+			contentHtml = (safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`);
 		}
 	} else if (msgType === 'file' || msgType === 'file_private') {
 		// Handle file messages
@@ -142,8 +145,8 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 			// New multi-image format: {text: "", images: ["data:image...", "data:image..."]}
 			const messageText = msg.text ? textToHTML(msg.text) : '';
 			const imageElements = msg.images.map(imgData => {
-				const safeImgSrc = escapeHTML(imgData).replace(/javascript:/gi, '');
-				return `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				const safeImgSrc = safeImageSrc(imgData);
+				return safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`;
 			}).join('');
 					if (messageText && imageElements) {
 				// Mixed content: text + images
@@ -160,23 +163,23 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 			}
 		} else if (typeof msg === 'object' && msg.image) {
 			// Legacy single image format: {text: "", image: "data:image..."}
-			const safeImgSrc = escapeHTML(msg.image).replace(/javascript:/gi, '');
+			const safeImgSrc = safeImageSrc(msg.image);
 			const messageText = msg.text ? textToHTML(msg.text) : '';
 			
 			if (messageText) {
 				// Mixed content: text + image
 				contentHtml = `<div class="mixed-content">
 					<div class="message-text">${messageText}</div>
-					<img src="${safeImgSrc}" alt="image" class="bubble-img">
+					${safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`}
 				</div>`;
 			} else {
 				// Image only
-				contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				contentHtml = (safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`);
 			}
 		} else {
 			// Legacy format: plain image data URL
-			const safeImgSrc = escapeHTML(msg).replace(/javascript:/gi, '');
-			contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+			const safeImgSrc = safeImageSrc(msg);
+			contentHtml = (safeImgSrc ? `<img src="${safeImgSrc}" alt="image" class="bubble-img">` : `[image blocked]`);
 		}
 	} else if (msgType === 'file' || msgType === 'file_private') {
 		// Handle file messages
@@ -262,9 +265,13 @@ export function setupImagePreview() {
 // Show the image modal
 // 显示图片模态框
 export function showImageModal(src) {
+	const cleanSrc = safeImageSrc(src);
+	if (!cleanSrc) return;
 	const modal = createElement('div', {
 		class: 'img-modal-bg'
-	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img src="${src}"class="img-modal-img"/><span class="img-modal-close">&times;</span></div>`);
+	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img class="img-modal-img"/><span class="img-modal-close">&times;</span></div>`);
+	const modalImg = $('.img-modal-img', modal);
+	if (modalImg) modalImg.src = cleanSrc;
 	document.body.appendChild(modal);
 	on($('.img-modal-close', modal), 'click', () => modal.remove());
 	on(modal, 'click', (e) => {

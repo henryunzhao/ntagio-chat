@@ -35,12 +35,15 @@ room.
   (up to 7 days by default), which the server cannot decrypt;
 - an abuse report, if a visitor sends one: the room identifier, the time, a
   fixed reason code and a coarse hash of the network address;
-- a table bottle: encrypted text only, kept for at most 72 hours. The server
+- a table bottle: encrypted text and a coarse hashed network address (for rate
+  limiting), kept for at most 72 hours. The server
   cannot decrypt it. The table owner, who holds the tag key, can read and delete
   it in their own browser.
 
-**One explicit exception:** if a reporter ticks “attach the exact text”, the
-text they type is stored in clear text with their report. That is opt-in and is
+**One explicit exception, off by default:** if the node owner switches on
+“Let reporters attach the exact text” (Node Admin → Security) and a reporter then
+ticks “attach the exact text”, the text they type is stored in clear text with
+their report. With the switch off, the node refuses to store any text. This is
 the only place where readable message content can reach the Worker.
 
 `[CONFIRM THE LIST ABOVE MATCHES HOW YOU HAVE CONFIGURED YOUR NODE. IF YOU SET

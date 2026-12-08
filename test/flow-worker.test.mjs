@@ -120,46 +120,40 @@ await test('rotating the device hash does not defeat the per-IP ceiling', async 
 	const { room: r, storage } = room();
 	await seed(storage);
 	const headers = { 'x-node-ip': '198.51.100.7' };
-	const payloads = [
-		['taguittest01', 'taguittest02'],
-		['taguittest02', 'taguittest03'],
-		['taguittest03', 'taguittest01'],
+	const pairs = [
 		['taguittest01', 'taguittest02'],
 		['taguittest02', 'taguittest03'],
 		['taguittest03', 'taguittest01']
 	];
-	for (let i = 0; i < payloads.length; i++) {
-		// Threads are per tag pair and cap at three; clear them to emulate a
-		// later day without resetting the IP counter under test.
+	for (let i = 0; i < 24; i++) {
 		for (const key of [...storage.map.keys()]) {
 			if (key.startsWith('flowthread:')) storage.map.delete(key);
 		}
-		const [from, to] = payloads[i];
+		const [from, to] = pairs[i % pairs.length];
 		const out = await post(r, {
 			from, to, c: 'X' + i, dh: 'DEVICE' + String(i).padStart(4, '0')
 		}, headers);
 		assert.equal(out.status, 200, 'throw ' + i + ' should pass: ' + JSON.stringify(await out.json()));
 	}
-	const seventh = await post(r, {
+	const overLimit = await post(r, {
 		from: 'taguittest01', to: 'taguittest02', c: 'X7', dh: 'DEVICE0007'
 	}, headers);
-	assert.equal(seventh.status, 429, 'the sixth throw already used the IP budget');
+	assert.equal(overLimit.status, 429, 'the sixth throw already used the IP budget');
 });
 
 await test('a thread is capped at three messages on the server', async () => {
 	const { room: r, storage } = room();
 	await seed(storage);
-	const codes = [];
-	for (let i = 0; i < 4; i++) {
-		const out = await post(r, {
-			from: 'taguittest01', to: 'taguittest02', c: 'X' + i,
-			dh: 'DEVICE' + String(i).padStart(4, '0')
-		});
-		codes.push([out.status, (await out.json()).error || 'ok']);
-	}
-	assert.deepEqual(codes, [
-		[200, 'ok'], [200, 'ok'], [200, 'ok'], [403, 'round_full']
-	]);
+	const r1 = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'X1', dh: 'DEVICE0001', r: 1 });
+	const d1 = await r1.json();
+	const r2 = await post(r, { from: 'taguittest02', to: 'taguittest01', c: 'X2', dh: 'DEVICE0002', r: 2, tid: d1.tid });
+	const r3 = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'X3', dh: 'DEVICE0003', r: 3, tid: d1.tid });
+	const r4 = await post(r, { from: 'taguittest02', to: 'taguittest01', c: 'X4', dh: 'DEVICE0004', r: 3, tid: d1.tid });
+	assert.equal(r1.status, 200);
+	assert.equal(r2.status, 200);
+	assert.equal(r3.status, 200);
+	assert.equal(r4.status, 403);
+	assert.equal((await r4.json()).error, 'round_full');
 });
 
 await test('a reply cannot be invented out of an empty thread', async () => {
@@ -167,7 +161,7 @@ await test('a reply cannot be invented out of an empty thread', async () => {
 	await seed(storage);
 	const out = await post(r, {
 		from: 'taguittest02', to: 'taguittest01', c: 'FORGED_REPLY',
-		dh: 'DEVICEAAAA01', r: 3
+		dh: 'DEVICEAAAA01', r: 3, tid: '00000000000000-none'
 	});
 	assert.equal(out.status, 400);
 	assert.equal((await out.json()).error, 'no_thread');
@@ -179,15 +173,65 @@ await test('a real three-message exchange is accepted end to end', async () => {
 	const a = await post(r, {
 		from: 'taguittest01', to: 'taguittest02', c: 'A1', dh: 'DEVICEAAAA01', r: 1
 	});
+	const da = await a.json();
 	const b = await post(r, {
-		from: 'taguittest02', to: 'taguittest01', c: 'B2', dh: 'DEVICEBBBB02', r: 2
+		from: 'taguittest02', to: 'taguittest01', c: 'B2', dh: 'DEVICEBBBB02', r: 2, tid: da.tid
 	});
 	const c = await post(r, {
-		from: 'taguittest01', to: 'taguittest02', c: 'A3', dh: 'DEVICEAAAA01', r: 3
+		from: 'taguittest01', to: 'taguittest02', c: 'A3', dh: 'DEVICEAAAA01', r: 3, tid: da.tid
 	});
 	assert.equal(a.status, 200);
 	assert.equal(b.status, 200);
 	assert.equal(c.status, 200);
+});
+
+await test('multiple independent round=1 bottles between the same pair do not break round=2 replies', async () => {
+	const { room: r, storage } = room();
+	await seed(storage);
+	const a1 = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M1', dh: 'DEVICEAAAA01', r: 1 });
+	const a2 = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M2', dh: 'DEVICEAAAA01', r: 1 });
+	const d1 = await a1.json();
+	const d2 = await a2.json();
+	assert.equal(a1.status, 200);
+	assert.equal(a2.status, 200);
+	assert.notEqual(d1.tid, d2.tid);
+	const rep1 = await post(r, { from: 'taguittest02', to: 'taguittest01', c: 'R1', dh: 'DEVICEBBBB02', r: 2, tid: d1.tid });
+	const rep2 = await post(r, { from: 'taguittest02', to: 'taguittest01', c: 'R2', dh: 'DEVICEBBBB02', r: 2, tid: d2.tid });
+	assert.equal(rep1.status, 200);
+	assert.equal(rep2.status, 200);
+});
+
+await test('jumping rounds (1 -> 3) and same-table replies are rejected', async () => {
+	const { room: r, storage } = room();
+	await seed(storage);
+	const r1 = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M1', dh: 'DEVICEAAAA01', r: 1 });
+	assert.equal(r1.status, 200);
+	const d1 = await r1.json();
+	const jump = await post(r, { from: 'taguittest02', to: 'taguittest01', c: 'M3', dh: 'DEVICEBBBB02', r: 3, tid: d1.tid });
+	assert.equal(jump.status, 400);
+	assert.equal((await jump.json()).error, 'bad_round');
+	const sameDir = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M2', dh: 'DEVICEAAAA01', r: 2, tid: d1.tid });
+	assert.equal(sameDir.status, 403);
+	assert.equal((await sameDir.json()).error, 'bad_direction');
+});
+
+await test('paused tag is rejected on both GET and POST', async () => {
+	const { room: r, storage } = room();
+	await seed(storage);
+	await storage.put('pause:taguittest01', { until: Date.now() + 60000 });
+	const g = await get(r, 'taguittest01', 'DEVICEAAAA01');
+	assert.equal(g.status, 403);
+	const p = await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M1', dh: 'DEVICEAAAA01', r: 1 });
+	assert.equal(p.status, 403);
+});
+
+await test('raw IP is never stored as flowipl key', async () => {
+	const { room: r, storage } = room();
+	await seed(storage);
+	await post(r, { from: 'taguittest01', to: 'taguittest02', c: 'M1', dh: 'DEVICEAAAA01', r: 1 }, { 'x-node-ip': '203.0.113.42' });
+	const keys = [...storage.map.keys()].filter(k => k.startsWith('flowipl:'));
+	assert.equal(keys.length, 1);
+	assert.equal(keys[0].includes('203.0.113.42'), false);
 });
 
 console.log('  flow worker: ' + passed + ' passed, ' + failed + ' failed');
